@@ -1,0 +1,6 @@
+Study planning notes
+Finish the REST API lab before the next mentor session.
+I want to revisit OAuth and practise reading JSON responses.
+Ask my study partner to review the error-handling exercise.
+The exam date is not booked yet.
+We should compare notes after the weekend.

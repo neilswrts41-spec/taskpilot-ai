@@ -1,0 +1,5 @@
+Project check-in — 18 December 2026
+I need to send the updated portfolio link to my mentor by 22 December.
+Lebo will review the landing page copy before 23 December.
+We agreed to move the demo review to 6 January 2027.
+I should investigate why task import is duplicating items. No owner or deadline was agreed for that yet.
