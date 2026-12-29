@@ -18,7 +18,7 @@ app.use(express.static(path.join(projectRoot, "public"), {
 
 // Vercel serves files from public/ through its CDN. This fallback keeps
 // client-side routes such as /admin and /reports working on direct visits.
-app.get(/^\\/(?!api(?:\\/|$)|assets(?:\\/|$)|favicon\\.ico$).*/, (_req, res, next) => {
+app.get(/^\/(?!api(?:\/|$)|assets(?:\/|$)|favicon\.ico$).*/, (_req, res, next) => {
   res.sendFile(clientEntry, (error) => {
     if (error) next(error);
   });
