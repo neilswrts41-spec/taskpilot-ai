@@ -11,12 +11,22 @@ if (!process.env.DATABASE_URL) process.env.DATABASE_URL = "";
 
 const { default: app } = await import("../server/app.js");
 const { pool } = await import("../server/db.js");
-const adminPool = process.env.DATABASE_ADMIN_URL ? new pg.Pool({ connectionString: process.env.DATABASE_ADMIN_URL, max: 1 }) : null;
+const adminPool = process.env.DATABASE_ADMIN_URL ? new pg.Pool({
+  connectionString: process.env.DATABASE_ADMIN_URL,
+  max: 1,
+  connectionTimeoutMillis: 15000,
+  statement_timeout: 20000,
+  query_timeout: 25000
+}) : null;
 after(async () => { await adminPool?.end(); await pool?.end(); });
+
+let reportStage = () => {};
 
 function request(server, method, path, body) {
   return new Promise((resolve, reject) => {
     const data = body === undefined ? "" : JSON.stringify(body);
+    const label = `${method} ${path}`;
+    reportStage(`START ${label}`);
     const req = http.request({
       hostname: "127.0.0.1",
       port: server.address().port,
@@ -27,9 +37,18 @@ function request(server, method, path, body) {
       let raw = "";
       res.setEncoding("utf8");
       res.on("data", (chunk) => raw += chunk);
-      res.on("end", () => resolve({ status: res.statusCode, body: raw ? JSON.parse(raw) : null }));
+      res.on("end", () => {
+        try {
+          const result = { status: res.statusCode, body: raw ? JSON.parse(raw) : null };
+          reportStage(`DONE ${label} -> HTTP ${result.status}`);
+          resolve(result);
+        } catch (error) {
+          reject(new Error(`${label} returned invalid JSON: ${error.message}`));
+        }
+      });
     });
-    req.on("error", reject);
+    req.setTimeout(20000, () => req.destroy(new Error(`${label} timed out after 20 seconds`)));
+    req.on("error", (error) => reject(new Error(`${label} failed: ${error.message}`)));
     if (data) req.write(data);
     req.end();
   });
@@ -45,7 +64,8 @@ async function cleanOrganisation(organisationId) {
   await adminPool.query("DELETE FROM public.organisations WHERE id = $1", [organisationId]);
 }
 
-test("organisation API isolates company data and links departments, tasks and calendar events", { skip: !pool || !adminPool }, async () => {
+test("organisation API isolates company data and links departments, tasks and calendar events", { skip: !pool || !adminPool, timeout: 8 * 60 * 1000 }, async (t) => {
+  reportStage = (message) => t.diagnostic(`[integration] ${new Date().toISOString()} ${message}`);
   const identity = "integration-" + randomUUID();
   const outsiderIdentity = "integration-outsider-" + randomUUID();
   const managerIdentity = "integration-manager-" + randomUUID();
@@ -176,18 +196,22 @@ test("organisation API isolates company data and links departments, tasks and ca
     assert.equal(contributorCannotUpdate.status, 404);
     const contributorCanUpdateOwn = await request(server, "PATCH", `/api/organisations/${organisationId}/tasks/${contributorTask.body.task.id}`, { status: "done" });
     assert.equal(contributorCanUpdateOwn.status, 200);
+    reportStage("START creating manager and employee fixture users");
     const managerRow = await adminPool.query(
       "INSERT INTO public.app_users (auth_subject, email, display_name) VALUES ($1, $2, $3) RETURNING id",
       [managerIdentity, manager.email, manager.name]
     );
+    reportStage("DONE creating manager fixture user");
     const employeeRow = await adminPool.query(
       "INSERT INTO public.app_users (auth_subject, email, display_name) VALUES ($1, $2, $3) RETURNING id",
       [employeeIdentity, employeeIdentity+"@example.invalid", "Operations Employee"]
     );
+    reportStage("DONE creating employee fixture user; START assigning department memberships");
     await adminPool.query(
       "INSERT INTO public.organisation_memberships (organisation_id, user_id, role, department_id, status) VALUES ($1, $2, 'department_manager', $3, 'active'), ($1, $4, 'contributor', $3, 'active')",
       [organisationId, managerRow.rows[0].id, operations.id, employeeRow.rows[0].id]
     );
+    reportStage("DONE assigning manager and employee department memberships");
     app.locals.testAuthUser = manager;
     const managerDepartments = await request(server, "GET", `/api/organisations/${organisationId}/departments`);
     assert.equal(managerDepartments.body.departments.length, 1);

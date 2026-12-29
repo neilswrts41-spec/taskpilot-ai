@@ -44,6 +44,18 @@ Use Neon Console's **Connect** panel or the connected Neon project to obtain the
 
 The integration test deliberately requires both database URLs. It uses `taskpilot_app` to exercise tenant isolation and RLS, and `taskpilot_owner` to create and clean up test fixtures. Both URLs must point to the same `ci-test` branch.
 
+## Integration-test failure diagnostics
+
+The integration test has bounded waits so a stalled operation fails with a useful error instead of leaving the workflow waiting indefinitely:
+
+- Application database connections have a 15-second connection timeout. In CI only, they also have a 15-second PostgreSQL statement timeout and an 18-second client query timeout; normal non-CI runtime behavior is unchanged.
+- Fixture/admin database connections have a 15-second connection timeout, a 20-second statement timeout and a 25-second client query timeout.
+- Each HTTP request made by the integration test has a 20-second inactivity timeout and reports the method and route on failure.
+- The complete organisation integration test has an eight-minute test timeout.
+- Test diagnostics record the start and completion of API requests and the manager/employee fixture-membership setup stage. On failure, these identify the last completed operation.
+
+These limits are for automated verification and do not change the database role permissions or tenant access policies.
+
 ## Safety requirements
 
 - Never use Production or Development credentials in GitHub Actions.

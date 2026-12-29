@@ -11,7 +11,8 @@ export const pool = process.env.DATABASE_URL
       connectionString: process.env.DATABASE_URL,
       max: 3,
       idleTimeoutMillis: 10000,
-      connectionTimeoutMillis: 15000
+      connectionTimeoutMillis: 15000,
+      ...(process.env.CI ? { statement_timeout: 15000, query_timeout: 18000 } : {})
     })
   : null;
 
