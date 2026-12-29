@@ -603,6 +603,10 @@ router.post("/organisations/:organisationId/tasks", requireAuth, async (req, res
   if (Object.hasOwn(req.body || {}, "departmentId") && req.body.departmentId !== null && typeof req.body.departmentId !== "string") return res.status(400).json({ error: "Department must be a valid organisation department." });
   try {
     await withOrganisation(req, res, async (client, user, membership) => {
+      if (canManage(membership) && typeof req.body.owner === "string" && req.body.owner.trim() && req.body.owner.trim().toLowerCase() !== "unassigned") {
+        return res.status(400).json({ error: "Free-text owner labels are not accepted. Select an active organisation member to confirm ownership." });
+      }
+      const isAiCaptured = req.body.source === "Captured from notes";
       let departmentId = typeof req.body.departmentId === "string" ? req.body.departmentId : null;
       let ownerUserId = typeof req.body.ownerUserId === "string" ? req.body.ownerUserId : null;
       if (membership.role === "department_manager") {
@@ -614,7 +618,7 @@ router.post("/organisations/:organisationId/tasks", requireAuth, async (req, res
         if (ownerUserId && ownerUserId !== user.id) return res.status(403).json({ error: "Contributors can only assign tasks to themselves." });
         if (departmentId && departmentId !== membership.department_id) return res.status(403).json({ error: "Contributors can only create work in their assigned department." });
         if (membership.department_id && !departmentId) departmentId = membership.department_id;
-        ownerUserId = user.id;
+        if (!isAiCaptured) ownerUserId = user.id;
       }
       let ownerLabel = req.body.owner || "Unassigned";
       if (ownerUserId) {
@@ -631,7 +635,7 @@ router.post("/organisations/:organisationId/tasks", requireAuth, async (req, res
           return res.status(403).json({ error: "Department managers can only assign tasks to members of their department." });
         }
         ownerLabel = target.rows[0].name;
-      } else if (membership.role === "contributor") {
+      } else if (membership.role === "contributor" && !isAiCaptured) {
         ownerLabel = user.display_name || user.email || "Assigned to me";
       } else if (!canManage(membership)) {
         ownerLabel = "Unassigned";
@@ -651,9 +655,13 @@ router.post("/organisations/:organisationId/tasks", requireAuth, async (req, res
          confidence, req.body.sourceQuote || "", req.body.source || "Manual", user.id]
       );
       await client.query(
-        `INSERT INTO public.audit_events (organisation_id, actor_user_id, entity_type, entity_id, action)
-         VALUES ($1, $2, 'task', $3, 'task.created')`,
-        [req.params.organisationId, user.id, rows[0].id]
+        `INSERT INTO public.audit_events (organisation_id, actor_user_id, entity_type, entity_id, action, details)
+         VALUES ($1, $2, 'task', $3, 'task.created', $4::jsonb)`,
+        [req.params.organisationId, user.id, rows[0].id, JSON.stringify({
+          ownershipStatus: rows[0].ownerUserId ? "assigned" : "unassigned",
+          ownerUserId: rows[0].ownerUserId || null,
+          ownerLabel: rows[0].owner || null
+        })]
       );
       res.status(201).json({ task: rows[0] });
     });
@@ -664,7 +672,7 @@ router.post("/organisations/:organisationId/tasks", requireAuth, async (req, res
 });
 
 router.patch("/organisations/:organisationId/tasks/:taskId", requireAuth, async (req, res) => {
-  const allowed = ["title", "description", "owner", "ownerUserId", "dueDate", "priority", "confidence", "status", "departmentId"];
+  const allowed = ["title", "description", "ownerUserId", "dueDate", "priority", "confidence", "status", "departmentId"];
   if (Object.keys(req.body || {}).some((key) => !allowed.includes(key)) || !Object.keys(req.body || {}).length) {
     return res.status(400).json({ error: "The update contains unsupported fields." });
   }
@@ -680,14 +688,14 @@ router.patch("/organisations/:organisationId/tasks/:taskId", requireAuth, async 
     await withOrganisation(req, res, async (client, user, membership) => {
       const isManager = membership.role === "department_manager";
       const isContributor = membership.role === "contributor";
-      if (req.body.owner !== undefined && !canManage(membership)) return res.status(403).json({ error: "Only owners and executives can edit an unverified owner label. Assign a real organisation member instead." });
+
       if ((isManager || isContributor) && Object.hasOwn(req.body, "departmentId") && (req.body.departmentId || null) !== (membership.department_id || null)) {
         return res.status(403).json({ error: "You can only keep work within your assigned department." });
       }
       if (isContributor && Object.hasOwn(req.body, "ownerUserId") && req.body.ownerUserId && req.body.ownerUserId !== user.id) {
         return res.status(403).json({ error: "Contributors can only assign tasks to themselves." });
       }
-      let ownerLabel = req.body.owner ?? null;
+      let ownerLabel = null;
       if (Object.hasOwn(req.body, "ownerUserId")) {
         ownerLabel = "Unassigned";
         if (req.body.ownerUserId) {
@@ -723,7 +731,7 @@ router.patch("/organisations/:organisationId/tasks/:taskId", requireAuth, async 
          RETURNING id, title, description, owner_label AS owner, owner_user_id AS "ownerUserId", due_date AS "dueDate", priority, confidence_label AS confidence,
                    status, department_id AS "departmentId"`,
         [req.params.organisationId, req.params.taskId,
-         req.body.title?.trim() ?? null, req.body.description ?? null, canManage(membership) ? (req.body.owner ?? null) : null,
+         req.body.title?.trim() ?? null, req.body.description ?? null, null,
          Object.hasOwn(req.body, "dueDate"), req.body.dueDate || "",
          req.body.priority ?? null, req.body.confidence ?? null, req.body.status ?? null,
          Object.hasOwn(req.body, "departmentId"), req.body.departmentId || null,
@@ -737,7 +745,14 @@ router.patch("/organisations/:organisationId/tasks/:taskId", requireAuth, async 
       await client.query(
         `INSERT INTO public.audit_events (organisation_id, actor_user_id, entity_type, entity_id, action, details)
          VALUES ($1, $2, 'task', $3, 'task.updated', $4::jsonb)`,
-        [req.params.organisationId, user.id, rows[0].id, JSON.stringify({ fields: Object.keys(req.body) })]
+        [req.params.organisationId, user.id, rows[0].id, JSON.stringify({
+          fields: Object.keys(req.body),
+          ...(Object.hasOwn(req.body, "ownerUserId") ? { ownership: {
+            status: rows[0].ownerUserId ? "assigned" : "unassigned",
+            ownerUserId: rows[0].ownerUserId || null,
+            ownerLabel: rows[0].owner || null
+          } } : {})
+        })]
       );
       res.json({ task: rows[0] });
     });

@@ -38,8 +38,10 @@ function ownerFromVerifiedQuote(candidate, quote) {
   const generic = new Set(["", "unassigned", "unknown", "none", "n/a", "i", "we", "me", "us", "someone", "the team", "team"]);
   if (generic.has(owner.toLowerCase()) || !quote) return "Unassigned";
   const escaped = escapeRegExp(owner);
-  const pattern = new RegExp("(^|[^\\p{L}\\p{N}])" + escaped + "($|[^\\p{L}\\p{N}])", "iu");
-  return pattern.test(quote) ? owner : "Unassigned";
+  const namedPerson = "(^|[^\\p{L}\\p{N}])" + escaped + "(?=$|[^\\p{L}\\p{N}])";
+  const forward = new RegExp(namedPerson + "\\s+(?:must|will|shall|should|needs? to|has to|is to|is responsible for|will be responsible for|owns|has been assigned to|is assigned to|will take responsibility for)\\b", "iu");
+  const reverse = new RegExp("\\b(?:assigned to|responsible person is|owner is|will be handled by|to be completed by|completed by|prepared by|reviewed by|submitted by|delivered by|led by)\\s+" + escaped + "(?=$|[^\\p{L}\\p{N}])", "iu");
+  return forward.test(quote) || reverse.test(quote) ? owner : "Unassigned";
 }
 
 function departmentFromVerifiedQuote(sourceText, quote, departmentNames) {
