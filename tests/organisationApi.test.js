@@ -4,10 +4,13 @@ import http from "node:http";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import dotenv from "dotenv";
-import app from "../server/app.js";
-import { pool } from "../server/db.js";
 
 dotenv.config({ path: ".env.test" });
+// Never fall back to .env.taskpilot (the developer database) for destructive test fixtures.
+if (!process.env.DATABASE_URL) process.env.DATABASE_URL = "";
+
+const { default: app } = await import("../server/app.js");
+const { pool } = await import("../server/db.js");
 const adminPool = process.env.DATABASE_ADMIN_URL ? new pg.Pool({ connectionString: process.env.DATABASE_ADMIN_URL, max: 1 }) : null;
 after(async () => { await adminPool?.end(); await pool?.end(); });
 
