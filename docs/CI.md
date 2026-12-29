@@ -9,9 +9,9 @@ It performs these checks in order:
 1. Installs the locked dependencies with `npm ci`.
 2. Installs Playwright Chromium and its Linux dependencies.
 3. Confirms that all required, isolated Neon test settings are present.
-4. Runs the complete Node.js test suite, including the organisation/tenant-isolation integration test.
-5. Runs the Playwright browser checks.
-6. Builds the production application.
+4. Builds the production application so build-dependent server tests can run.
+5. Runs the complete Node.js test suite, including the organisation/tenant-isolation integration test.
+6. Runs the Playwright browser checks.
 
 The workflow does not deploy to Vercel.
 
