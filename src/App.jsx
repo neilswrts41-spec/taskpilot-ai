@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { loadTasks, saveTasks } from "./taskStore.js";
 import ExecutiveOverview from "./ExecutiveOverview.jsx";
 import CompanyAdmin from "./CompanyAdmin.jsx";
@@ -51,6 +51,10 @@ export default function App() {
   const [activeOrg,setActiveOrg] = useState(null);
   const [departments,setDepartments] = useState([]);
   const [members,setMembers] = useState([]);
+  const [adminMembers,setAdminMembers] = useState([]);
+  const [inviteToken,setInviteToken] = useState(() => { try { return new URLSearchParams(window.location.hash.slice(1)).get("invite") || ""; } catch { return ""; } });
+  const [inviteMessage,setInviteMessage] = useState("");
+  const acceptedInviteOrgRef = useRef("");
   const [calendarEvents,setCalendarEvents] = useState([]);
   const [activity,setActivity] = useState([]);
   const [notes,setNotes] = useState("");
@@ -139,18 +143,38 @@ export default function App() {
     if (!session?.user) { setAccountLoading(false); setActiveOrg(null); return; }
     let current = true;
     setAccountLoading(true); setAccountError("");
-    apiFetch("/api/me").then((data) => {
-      if (!current) return;
-      const list = data.organisations || [];
-      setWorkspaceUser(data.user || null);
-      setOrganisations(list);
-      setActiveOrg(list[0] || null);
-      if (!list.length) setAccountLoading(false);
-    }).catch((error) => {
-      if (current) { setAccountError(error.message); setAccountLoading(false); }
-    });
+    async function loadAccount() {
+      try {
+        let acceptedOrganisationId = acceptedInviteOrgRef.current;
+        if (inviteToken) {
+          try {
+            const accepted = await apiFetch("/api/invitations/accept", {
+              method: "POST", body: JSON.stringify({ token: inviteToken })
+            });
+            acceptedOrganisationId = accepted.organisation?.id || "";
+            acceptedInviteOrgRef.current = acceptedOrganisationId;
+            window.history.replaceState(null, "", window.location.pathname + window.location.search);
+            if (current) { setInviteToken(""); setInviteMessage("Invitation accepted. You joined " + (accepted.organisation?.name || "the workspace") + "."); }
+          } catch (error) {
+            if (current) { setAccountError(error.message || "The invitation could not be accepted. Sign in with the invited email address."); setAccountLoading(false); }
+            return;
+          }
+        }
+        const data = await apiFetch("/api/me");
+        if (!current) return;
+        const list = data.organisations || [];
+        setWorkspaceUser(data.user || null);
+        setOrganisations(list);
+        setActiveOrg(list.find((item) => item.id === acceptedOrganisationId) || list[0] || null);
+        acceptedInviteOrgRef.current = "";
+        if (!list.length) setAccountLoading(false);
+      } catch (error) {
+        if (current) { setAccountError(error.message); setAccountLoading(false); }
+      }
+    }
+    loadAccount();
     return () => { current = false; };
-  },[authPending,session?.user?.id]);
+  },[authPending,session?.user?.id,inviteToken]);
 
   useEffect(() => {
     if (!session?.user || !activeOrg?.id) return;
@@ -167,12 +191,13 @@ export default function App() {
             throw error;
           }
         };
-        const [departmentData,taskData,eventData,activityData,memberData] = await Promise.all([
+        const [departmentData,taskData,eventData,activityData,memberData,adminMemberData] = await Promise.all([
           apiFetch("/api/organisations/"+activeOrg.id+"/departments"),
           apiFetch("/api/organisations/"+activeOrg.id+"/tasks"),
           apiFetch("/api/organisations/"+activeOrg.id+"/calendar-events"),
           optionalWorkspaceData("/api/organisations/"+activeOrg.id+"/audit-events",{activity:[]}),
-          optionalWorkspaceData("/api/organisations/"+activeOrg.id+"/members",{members:[]})
+          optionalWorkspaceData("/api/organisations/"+activeOrg.id+"/members",{members:[]}),
+          optionalWorkspaceData("/api/organisations/"+activeOrg.id+"/members?includeInactive=true",{members:[]})
         ]);
         const departmentList = departmentData.departments || [];
         let taskList = taskData.tasks || [];
@@ -197,6 +222,7 @@ export default function App() {
         const normalisedDepartments = departmentList.map((item) => ({...item,isActive:item.isActive ?? item.is_active ?? true}));
         setDepartments(normalisedDepartments);
         setMembers(memberData.members || []);
+        setAdminMembers(adminMemberData.members || memberData.members || []);
         const normalised = taskList.map((item) => ({
           ...item,dueDate:item.dueDate ? String(item.dueDate).slice(0,10) : "",owner:item.owner || "Unassigned",
           priority:item.priority ? String(item.priority).replace(/^./,(c)=>c.toUpperCase()) : "Medium",
@@ -218,14 +244,17 @@ export default function App() {
     setBusy(true); setNotice("Analysing your notes…");
     try {
       const token = await getAuthToken();
-      const response = await fetch("/api/analyze",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({notes})});
+      const response = await fetch("/api/analyze",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({notes,departments:departments.map((department)=>department.name)})});
       const data = await response.json();
       if (!response.ok) throw Error(data.error || "Analysis failed");
       setSummary(data.summary);
       setSuggestions(data.actionItems.map((item) => {
-        const suggestedOwner=String(item.owner || "").trim().toLowerCase();
-        const member=members.find((entry)=>entry.name.toLowerCase()===suggestedOwner || String(entry.email || "").toLowerCase()===suggestedOwner);
-        return {...item,id:makeId(),ownerUserId:member?.id || "",suggestedOwner:item.owner || "",source:"New note",status:"open"};
+        const ownerLabel=String(item.owner || "").trim();
+        const hasNamedOwner=ownerLabel && !["unassigned","unknown","none","n/a"].includes(ownerLabel.toLowerCase());
+        const suggestedOwner=hasNamedOwner ? ownerLabel : "";
+        const ownerLookup=suggestedOwner.toLowerCase();
+        const member=members.find((entry)=>entry.name.toLowerCase()===ownerLookup || String(entry.email || "").toLowerCase()===ownerLookup);
+        return {...item,id:makeId(),ownerUserId:member?.id || "",suggestedOwner,suggestedOwnerInDirectory:Boolean(member),source:"New note",status:"open"};
       }));
       setNotice(data.actionItems.length ? "Review each suggestion. Edit details, then approve or reject it." : "No clear action items found. Your summary is ready.");
     } catch (error) { setNotice(error.message); }
@@ -268,9 +297,9 @@ export default function App() {
     await refreshActivity();
   }
 
-  if (!session?.user) return <AuthScreen />;
+  if (!session?.user) return <AuthScreen invitationPending={Boolean(inviteToken)} />;
   if (authPending || accountLoading) return <main className="auth-shell"><section className="auth-card"><div className="auth-brand"><b>TaskPilot AI</b></div><p>Loading your secure company workspace…</p></section></main>;
-  if (accountError) return <main className="auth-shell"><section className="auth-card"><div className="auth-brand"><b>TaskPilot AI</b></div><h1>Workspace unavailable</h1><p className="auth-intro">{accountError}</p><button className="primary auth-submit" onClick={() => window.location.reload()}>Try again</button></section></main>;
+  if (accountError) return <main className="auth-shell"><section className="auth-card"><div className="auth-brand"><b>TaskPilot AI</b></div><h1>{inviteToken ? "Invitation needs attention" : "Workspace unavailable"}</h1><p className="auth-intro">{accountError}</p><button className="primary auth-submit" onClick={() => window.location.reload()}>Try again</button>{inviteToken && <button className="quiet" onClick={() => authClient.signOut()}>Sign out and use another account</button>}</section></main>;
   if (!activeOrg) return <OrganisationSetup userName={session.user.name} onCreated={(organisation) => {setOrganisations([organisation]);setActiveOrg(organisation);setAccountError("");}} />;
 
   const canAdmin = ["owner","executive"].includes(activeOrg.role);
@@ -345,7 +374,8 @@ export default function App() {
       </header>
 
       <div className="tp-content">
-        {activeSection==="overview" && <><div className="tp-page-heading"><div><h2>{overviewLabel}</h2><p>{canAdmin ? "Performance, delivery risks and upcoming commitments across "+activeOrg.name+"." : isDepartmentManager ? "Delivery, risks and commitments across your assigned department." : "Your assigned work, deadlines and upcoming commitments."}</p></div><span className="tp-today-chip">{todayText}</span></div><ExecutiveOverview tasks={tasks} departments={departments} events={calendarEvents} activity={activity} members={members} canViewTeam={canAdmin || isDepartmentManager} timezone={activeOrg.timezone || "Africa/Johannesburg"} onNavigate={navigate}/></>}
+        {inviteMessage && <p className="tp-feedback" role="status">{inviteMessage}</p>}
+        {activeSection==="overview" && <><div className="tp-page-heading"><div><h2>{overviewLabel}</h2><p>{canAdmin ? "Performance, delivery risks and upcoming commitments across "+activeOrg.name+"." : isDepartmentManager ? "Delivery, risks and commitments across your assigned department." : "Your assigned work, deadlines and upcoming commitments."}</p></div><span className="tp-today-chip">{todayText}</span></div><ExecutiveOverview tasks={tasks} departments={departments} events={calendarEvents} activity={activity} members={members} canViewTeam={canAdmin || isDepartmentManager} timezone={activeOrg.timezone || "Africa/Johannesburg"} onNavigate={navigate} notes={notes} setNotes={setNotes} onAnalyse={analyse} busy={busy} suggestions={suggestions} summary={summary} notice={notice}/></>}
 
         {activeSection==="calendar" && <><div className="tp-page-heading"><div><h2>{canAdmin ? "Company calendar" : isDepartmentManager ? "Department calendar" : "My calendar"}</h2><p>Task due dates remain connected to their source records. Calendar events follow your organisation role and department access.</p></div></div><OperationalCalendar tasks={tasks} events={calendarEvents} departments={departments} timezone={activeOrg.timezone || "Africa/Johannesburg"} firstDayOfWeek={preferences.firstDayOfWeek} defaultView={preferences.defaultCalendarView} defaultStartTime={preferences.workdayStart} defaultEndTime={preferences.workdayEnd} onCreateEvent={createCalendarEvent} onUpdateEvent={updateCalendarEvent} onDeleteEvent={deleteCalendarEvent}/></>}
 
@@ -374,9 +404,9 @@ export default function App() {
 
         {activeSection==="reports" && canAdmin && <><div className="tp-page-heading"><div><h2>Reports & insights</h2><p>Live operational indicators calculated from current organisation records.</p></div></div><div className="tp-report-filters"><label>Reporting period<select value={reportRange} onChange={(event)=>setReportRange(event.target.value)}><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="all">All recorded tasks</option></select></label><label>Department<select value={reportDepartment} onChange={(event)=>setReportDepartment(event.target.value)}><option value="all">All departments</option>{departments.map((department)=><option key={department.id} value={department.name}>{department.name}</option>)}</select></label></div><div className="tp-metric-grid"><article className="tp-metric-card"><div className="tp-metric-top">Tasks in period</div><strong>{reportTasks.length}</strong><small>Records created in selected period</small></article><article className="tp-metric-card"><div className="tp-metric-top">Completion rate</div><strong>{reportTasks.length ? Math.round(reportCompleted.length/reportTasks.length*100) : 0}%</strong><small>Completed of filtered tasks</small></article><article className="tp-metric-card"><div className="tp-metric-top">Overdue</div><strong>{reportOverdue.length}</strong><small>Outstanding past deadline</small></article><article className="tp-metric-card"><div className="tp-metric-top">Unassigned</div><strong>{reportTasks.filter((task)=>!task.departmentId && (!task.department || task.department==="Unassigned")).length}</strong><small>Without department ownership</small></article></div><div className="tp-overview-grid"><section className="tp-card"><div className="tp-section-heading"><div><span className="tp-kicker">WORKLOAD DISTRIBUTION</span><h2>Tasks by department</h2><p>Current task volume, not a historical trend.</p></div></div>{departments.map((department) => {const count=reportTasks.filter((task)=>task.departmentId===department.id || task.department===department.name).length;return <div className="tp-department-row" key={department.id}><div className="tp-department-name"><b>{department.name}</b></div><div className="tp-progress-wrap"><div className="tp-progress-track"><i style={{width:(reportTasks.length?count/reportTasks.length*100:0)+"%"}}/></div><span>{count}</span></div></div>;})}</section><section className="tp-card"><div className="tp-section-heading"><div><span className="tp-kicker">TASK STATUS</span><h2>Delivery state</h2><p>Distribution of current task records.</p></div></div>{statusOptions.map(([value,label]) => {const count=reportTasks.filter((task)=>task.status===value).length;return <div className="tp-department-row" key={value}><div className="tp-department-name"><b>{label}</b></div><div className="tp-progress-wrap"><div className="tp-progress-track"><i style={{width:(reportTasks.length?count/reportTasks.length*100:0)+"%"}}/></div><span>{count}</span></div></div>;})}</section></div></>}
 
-        {activeSection==="assistant" && <><div className="tp-page-heading"><div><h2>AI operations assistant</h2><p>Analyse notes and turn supported commitments into proposed actions for human review.</p></div><span className="tp-status-pill">Human approval required</span></div><div className="tp-ai-layout"><section className="tp-card"><div className="tp-section-heading"><div><span className="tp-kicker">CAPTURE & CLARIFY</span><h2>What needs to get done?</h2><p>Paste meeting notes, transcripts or rough thoughts. AI will identify supported actions.</p></div></div><textarea className="tp-ai-textarea" value={notes} onChange={(event)=>setNotes(event.target.value)} placeholder="Paste your notes here…"/><div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,marginTop:12,flexWrap:"wrap"}}><small style={{color:"var(--tp-muted)",fontSize:8}}>AI output is a suggestion, not a confirmed fact.</small><button className="tp-primary-button" disabled={busy || !notes.trim() || suggestions.length>0} onClick={analyse}>{busy ? "Analysing…" : suggestions.length ? "Review pending suggestions first" : "✦ Analyse notes"}</button></div><div className="tp-ai-summary" style={{marginTop:15}}><b>AI SUMMARY</b><p style={{margin:"7px 0 0"}}>{summary}</p></div><p className="tp-feedback" role="status">{notice}</p></section><aside className="tp-card"><span className="tp-kicker">TRUST & CONTROL</span><h2 className="tp-card-title">Human-in-the-loop AI</h2><p style={{fontSize:10,lineHeight:1.7,color:"var(--tp-muted)"}}>TaskPilot AI does not silently create or assign company work. Every suggestion remains editable until an authorised user approves it.</p><ul className="tp-ai-rules"><li>Owners are not guessed.</li><li>Deadlines require supporting evidence.</li><li>Source quotes are checked against your notes.</li><li>Approved actions are saved to the active company.</li></ul></aside></div>{suggestions.length>0 && <section className="tp-card"><div className="tp-section-heading"><div><span className="tp-kicker">REVIEW REQUIRED</span><h2>Proposed actions ({suggestions.length})</h2><p>Edit the details, then approve or reject each action.</p></div><button className="tp-secondary-button" onClick={()=>{setSuggestions([]);setNotice("All pending suggestions discarded.");}}>Discard all</button></div><div className="tp-record-list">{suggestions.map((item)=> <article className="tp-suggestion" key={item.id}><label className="tp-field">ACTION TITLE<input value={item.title} onChange={(event)=>updateSuggestion(item.id,"title",event.target.value)}/></label>{item.sourceQuote && <blockquote className="tp-evidence">{item.sourceQuote}</blockquote>}<div className="tp-form-grid"><label className="tp-field">ASSIGN TO<select value={item.ownerUserId || ""} onChange={(event)=>updateSuggestion(item.id,"ownerUserId",event.target.value)}><option value="">Unassigned — choose later</option>{members.map((member)=><option key={member.id} value={member.id}>{member.name}</option>)}</select>{item.suggestedOwner && <small>AI suggested: {item.suggestedOwner}</small>}</label><label className="tp-field">DUE DATE<input type="date" value={item.dueDate || ""} onChange={(event)=>updateSuggestion(item.id,"dueDate",event.target.value)}/></label><label className="tp-field">PRIORITY<select value={item.priority || "Medium"} onChange={(event)=>updateSuggestion(item.id,"priority",event.target.value)}><option>Urgent</option><option>High</option><option>Medium</option><option>Low</option></select></label><label className="tp-field">DEPARTMENT<select value={item.department || "Unassigned"} onChange={(event)=>updateSuggestion(item.id,"department",event.target.value)}><option>Unassigned</option>{departments.map((department)=><option key={department.id}>{department.name}</option>)}</select></label></div><div className="tp-suggestion-actions"><span>Confidence: {item.confidence || "Not provided"}</span><button className="tp-secondary-button" onClick={()=>{setSuggestions((current)=>current.filter((entry)=>entry.id!==item.id));setNotice("Suggestion rejected.");}}>Reject</button><button className="tp-primary-button" disabled={!item.title?.trim()} onClick={()=>approve(item)}>Approve action</button></div></article>)}</div></section>}</>}
+        {activeSection==="assistant" && <><div className="tp-page-heading"><div><h2>AI operations assistant</h2><p>Analyse notes and turn supported commitments into proposed actions for human review.</p></div><span className="tp-status-pill">Human approval required</span></div><div className="tp-ai-layout"><section className="tp-card"><div className="tp-section-heading"><div><span className="tp-kicker">CAPTURE & CLARIFY</span><h2>What needs to get done?</h2><p>Paste meeting notes, transcripts or rough thoughts. AI will identify supported actions.</p></div></div><textarea className="tp-ai-textarea" value={notes} onChange={(event)=>setNotes(event.target.value)} placeholder="Paste your notes here…"/><div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,marginTop:12,flexWrap:"wrap"}}><small style={{color:"var(--tp-muted)",fontSize:8}}>AI output is a suggestion, not a confirmed fact.</small><button className="tp-primary-button" disabled={busy || !notes.trim() || suggestions.length>0} onClick={analyse}>{busy ? "Analysing…" : suggestions.length ? "Review pending suggestions first" : "✦ Analyse notes"}</button></div><div className="tp-ai-summary" style={{marginTop:15}}><b>AI SUMMARY</b><p style={{margin:"7px 0 0"}}>{summary}</p></div><p className="tp-feedback" role="status">{notice}</p></section><aside className="tp-card"><span className="tp-kicker">TRUST & CONTROL</span><h2 className="tp-card-title">Human-in-the-loop AI</h2><p style={{fontSize:10,lineHeight:1.7,color:"var(--tp-muted)"}}>TaskPilot AI does not silently create or assign company work. Every suggestion remains editable until an authorised user approves it.</p><ul className="tp-ai-rules"><li>Owners are not guessed.</li><li>Deadlines require supporting evidence.</li><li>Source quotes are checked against your notes.</li><li>Approved actions are saved to the active company.</li></ul></aside></div>{suggestions.length>0 && <section className="tp-card"><div className="tp-section-heading"><div><span className="tp-kicker">REVIEW REQUIRED</span><h2>Proposed actions ({suggestions.length})</h2><p>Edit the details, then approve or reject each action.</p></div><button className="tp-secondary-button" onClick={()=>{setSuggestions([]);setNotice("All pending suggestions discarded.");}}>Discard all</button></div><div className="tp-record-list">{suggestions.map((item)=> <article className="tp-suggestion" key={item.id}><label className="tp-field">ACTION TITLE<input value={item.title} onChange={(event)=>updateSuggestion(item.id,"title",event.target.value)}/></label>{item.sourceQuote && <blockquote className="tp-evidence">{item.sourceQuote}</blockquote>}<div className="tp-form-grid"><label className="tp-field">ASSIGN TO<select value={item.ownerUserId || ""} onChange={(event)=>updateSuggestion(item.id,"ownerUserId",event.target.value)}><option value="">Unassigned — choose later</option>{members.map((member)=><option key={member.id} value={member.id}>{member.name}</option>)}</select>{item.suggestedOwner && <small className="tp-owner-suggestion">AI owner suggestion: <strong>{item.suggestedOwner}</strong>{item.suggestedOwnerInDirectory ? " · Matched to a workspace member; review before approval." : " · Not in the employee directory; keep unassigned or choose a verified member."}</small>}</label><label className="tp-field">DUE DATE<input type="date" value={item.dueDate || ""} onChange={(event)=>updateSuggestion(item.id,"dueDate",event.target.value)}/></label><label className="tp-field">PRIORITY<select value={item.priority || "Medium"} onChange={(event)=>updateSuggestion(item.id,"priority",event.target.value)}><option>Urgent</option><option>High</option><option>Medium</option><option>Low</option></select></label><label className="tp-field">DEPARTMENT<select value={item.department || "Unassigned"} onChange={(event)=>updateSuggestion(item.id,"department",event.target.value)}><option>Unassigned</option>{departments.map((department)=><option key={department.id}>{department.name}</option>)}</select></label></div><div className="tp-suggestion-actions"><span>Confidence: {item.confidence || "Not provided"}</span><button className="tp-secondary-button" onClick={()=>{setSuggestions((current)=>current.filter((entry)=>entry.id!==item.id));setNotice("Suggestion rejected.");}}>Reject</button><button className="tp-primary-button" disabled={!item.title?.trim()} onClick={()=>approve(item)}>Approve action</button></div></article>)}</div></section>}</>}
 
-        {activeSection==="admin" && canAdmin && <CompanyAdmin organisation={activeOrg} departments={departments} onOrganisationUpdated={(updated)=>{setActiveOrg((current)=>({...current,...updated}));setOrganisations((current)=>current.map((item)=>item.id===updated.id?{...item,...updated}:item));refreshActivity();}} onDepartmentsUpdated={(updated)=>{setDepartments(updated);refreshActivity();}}/>}
+        {activeSection==="admin" && canAdmin && <CompanyAdmin organisation={activeOrg} departments={departments} members={adminMembers} onMembersUpdated={(updated)=>{setAdminMembers(updated);setMembers(updated.filter((member)=>member.status==="active"));refreshActivity();}} onOrganisationUpdated={(updated)=>{setActiveOrg((current)=>({...current,...updated}));setOrganisations((current)=>current.map((item)=>item.id===updated.id?{...item,...updated}:item));refreshActivity();}} onDepartmentsUpdated={(updated)=>{setDepartments(updated);refreshActivity();}}/>}
         {activeSection==="settings" && <section className="tp-settings-layout">
           <div className="tp-page-heading"><div><h2>Settings centre</h2><p>Personalise your workspace, manage your preferences and review account controls.</p></div><span className="tp-settings-saved">Saved on this device</span></div>
           <div className="tp-settings-shell">

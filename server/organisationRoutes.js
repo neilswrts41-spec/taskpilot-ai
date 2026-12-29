@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
+import { createInvitationToken, hashInvitationToken, isValidInvitationToken } from "./invitationTokens.js";
 import { withUserContext } from "./db.js";
 import { requireAuth } from "./auth.js";
 
@@ -280,24 +281,224 @@ router.get("/organisations/:organisationId/departments", requireAuth, async (req
   }
 });
 
+
+router.post("/invitations/accept", requireAuth, async (req, res) => {
+  const token = typeof req.body?.token === "string" ? req.body.token.trim() : "";
+  const email = typeof req.authUser?.email === "string" ? req.authUser.email.trim().toLowerCase() : "";
+  if (!isValidInvitationToken(token)) return res.status(400).json({ error: "A valid invitation token is required." });
+  if (!email) return res.status(403).json({ error: "Your authenticated account must have a verified email address." });
+  try {
+    const tokenHash = hashInvitationToken(token);
+    const result = await withUserContext(req.authUser.id, async (client) => {
+      const accepted = await client.query(
+        "SELECT * FROM public.taskpilot_accept_organisation_invitation($1, $2, $3, $4)",
+        [tokenHash, req.authUser.id, email, req.authUser.name || ""]
+      );
+      return accepted.rows[0];
+    });
+    if (!result) return res.status(400).json({ error: "The invitation could not be accepted." });
+    res.json({ organisation: {
+      id: result.organisation_id,
+      name: result.organisation_name,
+      role: result.member_role,
+      departmentId: result.member_department_id
+    }, membershipId: result.membership_id });
+  } catch (error) {
+    if (error.code === "28000") return res.status(403).json({ error: error.message });
+    if (error.code === "22023") return res.status(400).json({ error: error.message });
+    if (error.code === "23505") return res.status(409).json({ error: error.message || "This account already has access to the workspace." });
+    res.status(500).json({ error: "Unable to accept this invitation right now." });
+  }
+});
+
+router.post("/organisations/:organisationId/invitations", requireAuth, async (req, res) => {
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  const role = typeof req.body?.role === "string" ? req.body.role : "contributor";
+  const departmentId = typeof req.body?.departmentId === "string" && req.body.departmentId.trim() ? req.body.departmentId.trim() : null;
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Enter a valid employee email address." });
+  if (!["executive", "department_manager", "contributor"].includes(role)) return res.status(400).json({ error: "Choose a supported invitation role." });
+  if (role === "department_manager" && !departmentId) return res.status(400).json({ error: "A department manager must be assigned to a department." });
+  try {
+    await withOrganisation(req, res, async (client, user, membership) => {
+      if (!canManage(membership)) return res.status(403).json({ error: "Only owners and executives can invite organisation members." });
+      if (role === "executive" && membership.role !== "owner") return res.status(403).json({ error: "Only an owner can invite an executive." });
+      if (departmentId) {
+        const department = await client.query(
+          "SELECT id FROM public.departments WHERE organisation_id = $1 AND id = $2 AND is_active = true",
+          [req.params.organisationId, departmentId]
+        );
+        if (!department.rows[0]) return res.status(400).json({ error: "Select an active department in this workspace." });
+      }
+      await client.query(
+        "UPDATE public.organisation_invitations SET status = 'expired', updated_at = now() WHERE organisation_id = $1 AND status = 'pending' AND expires_at <= now()",
+        [req.params.organisationId]
+      );
+      const token = createInvitationToken();
+      const tokenHash = hashInvitationToken(token);
+      const { rows } = await client.query(
+        `INSERT INTO public.organisation_invitations
+           (organisation_id, email, role, department_id, token_hash, invited_by_user_id, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, now() + interval '7 days')
+         RETURNING id, email, role, department_id AS "departmentId", status, expires_at AS "expiresAt", created_at AS "createdAt"`,
+        [req.params.organisationId, email, role, departmentId, tokenHash, user.id]
+      );
+      await client.query(
+        `INSERT INTO public.audit_events (organisation_id, actor_user_id, entity_type, entity_id, action, details)
+         VALUES ($1, $2, 'membership', $3, 'membership.invited', $4::jsonb)`,
+        [req.params.organisationId, user.id, rows[0].id, JSON.stringify({ email, role, departmentId })]
+      );
+      res.status(201).json({ invitation: rows[0], inviteToken: token });
+    });
+  } catch (error) {
+    if (error.code === "23505") return res.status(409).json({ error: "A pending invitation already exists for this email address." });
+    if (error.code === "23503" || error.code === "22P02") return res.status(400).json({ error: "The selected department is not valid for this workspace." });
+    if (!res.headersSent) res.status(500).json({ error: "Unable to create the invitation." });
+  }
+});
+
+router.get("/organisations/:organisationId/invitations", requireAuth, async (req, res) => {
+  try {
+    await withOrganisation(req, res, async (client, user, membership) => {
+      if (!canManage(membership)) return res.status(403).json({ error: "Only owners and executives can view invitations." });
+      await client.query(
+        "UPDATE public.organisation_invitations SET status = 'expired', updated_at = now() WHERE organisation_id = $1 AND status = 'pending' AND expires_at <= now()",
+        [req.params.organisationId]
+      );
+      const { rows } = await client.query(
+        `SELECT invitation.id, invitation.email, invitation.role,
+                invitation.department_id AS "departmentId", department.name AS "departmentName",
+                invitation.status, invitation.expires_at AS "expiresAt",
+                invitation.created_at AS "createdAt", inviter.display_name AS "invitedBy"
+           FROM public.organisation_invitations AS invitation
+           LEFT JOIN public.departments AS department
+             ON department.organisation_id = invitation.organisation_id AND department.id = invitation.department_id
+           LEFT JOIN public.app_users AS inviter ON inviter.id = invitation.invited_by_user_id
+          WHERE invitation.organisation_id = $1
+          ORDER BY invitation.created_at DESC LIMIT 100`,
+        [req.params.organisationId]
+      );
+      res.json({ invitations: rows });
+    });
+  } catch {
+    if (!res.headersSent) res.status(500).json({ error: "Unable to load organisation invitations." });
+  }
+});
+
+router.delete("/organisations/:organisationId/invitations/:invitationId", requireAuth, async (req, res) => {
+  try {
+    await withOrganisation(req, res, async (client, user, membership) => {
+      if (!canManage(membership)) return res.status(403).json({ error: "Only owners and executives can revoke invitations." });
+      const { rows } = await client.query(
+        `UPDATE public.organisation_invitations
+            SET status = 'revoked', revoked_at = now(), updated_at = now()
+          WHERE organisation_id = $1 AND id = $2 AND status = 'pending'
+          RETURNING id, email`,
+        [req.params.organisationId, req.params.invitationId]
+      );
+      if (!rows[0]) return res.status(404).json({ error: "Pending invitation not found." });
+      await client.query(
+        `INSERT INTO public.audit_events (organisation_id, actor_user_id, entity_type, entity_id, action, details)
+         VALUES ($1, $2, 'membership', $3, 'membership.invitation_revoked', $4::jsonb)`,
+        [req.params.organisationId, user.id, rows[0].id, JSON.stringify({ email: rows[0].email })]
+      );
+      res.json({ revoked: true, invitationId: rows[0].id });
+    });
+  } catch {
+    if (!res.headersSent) res.status(500).json({ error: "Unable to revoke the invitation." });
+  }
+});
+
 router.get("/organisations/:organisationId/members", requireAuth, async (req, res) => {
   try {
     await withOrganisation(req, res, async (client, user, membership) => {
       const { rows } = await client.query(
         `SELECT u.id, COALESCE(u.display_name, u.email, 'Organisation member') AS name,
-                u.email, m.role, m.department_id AS "departmentId", d.name AS "departmentName"
+                u.email, m.role, m.department_id AS "departmentId", d.name AS "departmentName", m.status
            FROM public.organisation_memberships m
            JOIN public.app_users u ON u.id = m.user_id
            LEFT JOIN public.departments d ON d.id = m.department_id AND d.organisation_id = m.organisation_id
-          WHERE m.organisation_id = $1 AND m.status = 'active'
-            AND ($2::boolean OR ($3 = 'department_manager' AND m.department_id = $4) OR ($3 = 'contributor' AND m.user_id = $5))
+          WHERE m.organisation_id = $1
+            AND ($6::boolean OR m.status = 'active')
+            AND ($2::boolean OR (($3 = 'department_manager' AND m.department_id = $4) OR ($3 = 'contributor' AND m.user_id = $5)))
           ORDER BY u.display_name NULLS LAST, u.email`,
-        [req.params.organisationId, canManage(membership), membership.role, membership.department_id, user.id]
+        [req.params.organisationId, canManage(membership), membership.role, membership.department_id, user.id,
+         canManage(membership) && req.query.includeInactive === "true"]
       );
       res.json({ members: rows });
     });
   } catch {
     if (!res.headersSent) res.status(500).json({ error: "Unable to load organisation members." });
+  }
+});
+
+
+router.patch("/organisations/:organisationId/members/:memberId", requireAuth, async (req, res) => {
+  const allowed = ["role", "departmentId", "status"];
+  const fields = Object.keys(req.body || {});
+  if (!fields.length || fields.some((field) => !allowed.includes(field))) return res.status(400).json({ error: "Only member role, department and active status can be updated." });
+  const roles = new Set(["owner", "executive", "department_manager", "contributor"]);
+  const statuses = new Set(["active", "suspended"]);
+  if (req.body.role !== undefined && !roles.has(req.body.role)) return res.status(400).json({ error: "The selected member role is not supported." });
+  if (req.body.status !== undefined && !statuses.has(req.body.status)) return res.status(400).json({ error: "Member status must be active or suspended." });
+  if (req.body.departmentId !== undefined && req.body.departmentId !== null && (typeof req.body.departmentId !== "string" || !req.body.departmentId.trim())) return res.status(400).json({ error: "Select a valid department or choose no department." });
+  try {
+    await withOrganisation(req, res, async (client, user, membership) => {
+      if (!canManage(membership)) return res.status(403).json({ error: "Only owners and executives can manage organisation members." });
+      await client.query("SELECT id FROM public.organisations WHERE id = $1 FOR UPDATE", [req.params.organisationId]);
+      const targetResult = await client.query(
+        `SELECT m.id, m.user_id AS "userId", m.role, m.department_id AS "departmentId", m.status
+           FROM public.organisation_memberships m
+          WHERE m.organisation_id = $1 AND m.id = $2 FOR UPDATE OF m`,
+        [req.params.organisationId, req.params.memberId]
+      );
+      const target = targetResult.rows[0];
+      if (!target) return res.status(404).json({ error: "Organisation member not found." });
+      if (target.status === "invited") return res.status(409).json({ error: "Pending invitations must be accepted through verified sign-in before access can be activated." });
+      const nextRole = req.body.role ?? target.role;
+      const nextStatus = req.body.status ?? target.status;
+      const nextDepartmentId = Object.hasOwn(req.body, "departmentId") ? req.body.departmentId : target.departmentId;
+      if (membership.role !== "owner" && (["owner", "executive"].includes(target.role) || ["owner", "executive"].includes(nextRole) || target.userId === user.id)) {
+        return res.status(403).json({ error: "Only an owner can change owner or executive access, or manage their own membership." });
+      }
+      if (nextRole === "department_manager" && !nextDepartmentId) return res.status(400).json({ error: "A department manager must be assigned to a department." });
+      if (nextDepartmentId) {
+        const department = await client.query("SELECT id FROM public.departments WHERE organisation_id = $1 AND id = $2 AND is_active = true", [req.params.organisationId, nextDepartmentId]);
+        if (!department.rows[0]) return res.status(400).json({ error: "The selected department is not active in this workspace." });
+      }
+      if (target.role === "owner" && (nextRole !== "owner" || nextStatus !== "active")) {
+        const remaining = await client.query("SELECT count(*)::int AS count FROM public.organisation_memberships WHERE organisation_id = $1 AND role = 'owner' AND status = 'active' AND id <> $2", [req.params.organisationId, target.id]);
+        if (remaining.rows[0].count < 1) return res.status(409).json({ error: "The workspace must retain at least one active owner. Assign another owner before changing this membership." });
+      }
+      await client.query(
+        `UPDATE public.organisation_memberships SET role = $3, department_id = $4, status = $5, updated_at = now()
+          WHERE organisation_id = $1 AND id = $2`,
+        [req.params.organisationId, target.id, nextRole, nextDepartmentId, nextStatus]
+      );
+      await client.query(
+        `INSERT INTO public.audit_events (organisation_id, actor_user_id, entity_type, entity_id, action, details)
+         VALUES ($1, $2, 'membership', $3, 'membership.updated', $4::jsonb)`,
+        [req.params.organisationId, user.id, target.id, JSON.stringify({
+          memberUserId: target.userId,
+          changes: {
+            ...(req.body.role !== undefined ? { role: { from: target.role, to: nextRole } } : {}),
+            ...(Object.hasOwn(req.body, "departmentId") ? { departmentId: { from: target.departmentId, to: nextDepartmentId } } : {}),
+            ...(req.body.status !== undefined ? { status: { from: target.status, to: nextStatus } } : {})
+          }
+        })]
+      );
+      const { rows } = await client.query(
+        `SELECT u.id, COALESCE(u.display_name, u.email, 'Organisation member') AS name, u.email,
+                m.role, m.department_id AS "departmentId", d.name AS "departmentName", m.status
+           FROM public.organisation_memberships m JOIN public.app_users u ON u.id = m.user_id
+           LEFT JOIN public.departments d ON d.id = m.department_id AND d.organisation_id = m.organisation_id
+          WHERE m.organisation_id = $1 AND m.id = $2`,
+        [req.params.organisationId, target.id]
+      );
+      res.json({ member: rows[0] });
+    });
+  } catch (error) {
+    if (error.code === "23503" || error.code === "22P02") return res.status(400).json({ error: "The selected department is not valid for this workspace." });
+    if (!res.headersSent) res.status(500).json({ error: "Unable to update organisation membership." });
   }
 });
 

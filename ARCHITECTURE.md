@@ -17,12 +17,12 @@ TaskPilot is a multi-organisation work-coordination application. It combines not
 
 | Role | Intended product access | Current enforcement |
 |---|---|---|
-| owner | Full organisation configuration, membership and workspace access | Can create a workspace; can delete actions; can manage departments and organisation settings at database-policy level |
-| executive | Organisation-wide visibility and management reporting | Can delete actions and manage organisation/department records |
-| department_manager | Manage work and events for permitted department(s) | Membership role exists; department-specific restrictions remain to be implemented |
-| contributor | View permitted shared work and manage assigned work | Active membership required; task updates are currently shared across active members |
+| owner | Full organisation configuration, membership and workspace access | Can create a workspace, manage company settings and departments, view organisation reporting, assign active members, and delete actions |
+| executive | Organisation-wide visibility and management reporting | Shares the organisation-management permissions enforced for owners |
+| department_manager | Manage work and events for the assigned department | API enforces assigned-department visibility, task/event scope and assignment to members of that department |
+| contributor | Manage assigned work within permitted scope | API limits task creation and updates to the contributor's own work; contributors cannot delete company actions or manage organisation settings |
 
-Do not represent the role model as fully complete. Assignment to a specific member and department-scoped access controls are still required.
+The core membership workflows are implemented in Company Administration: secure invitations, verified-email acceptance, role/department changes and suspension/reactivation. Automated invitation delivery and an executive audit-history screen remain outstanding. Continue to treat the role model as requiring full browser acceptance and security regression testing before production use.
 
 ## Core records
 
@@ -67,21 +67,20 @@ Do not represent the role model as fully complete. Assignment to a specific memb
 
 ## Audit and workflow
 
-- Organisation creation, task creation/update/deletion and calendar event creation/deletion are recorded.
+- Organisation creation, task creation/update/deletion, calendar event creation/deletion and membership administration changes are recorded.
 - AI suggestions retain source evidence and require explicit user approval.
 - Task and calendar data are persisted in Neon; local storage is only a browser cache and legacy-import source.
 - Legacy local actions are imported once into the first company workspace, not copied into every empty organisation.
 
 ## Security requirements still outstanding
 
-1. Build organisation invitation, membership management and role-change workflows.
-2. Enforce department-manager and contributor assignment boundaries at the API and database policy layers.
+1. Complete browser acceptance for invitation creation, link sharing, verified-email acceptance, revocation, role/department changes and suspension/reactivation.
+2. Expand role-based security tests to cover all API operations and cross-tenant read, write, update and delete attempts.
 3. Add rate limiting for authentication-sensitive and AI endpoints.
-4. Add account recovery and production email configuration.
-5. Review audit retention, privacy and export requirements.
-6. Add security tests for every role and cross-tenant read, write, update and delete operation.
-7. Perform an independent security review before production customer data is accepted.
-8. Configure production secrets, allowed origins, deployment, backups, monitoring and incident recovery.
+4. Add account recovery and production email configuration; automated invitation delivery is not yet implemented.
+5. Build an executive audit-history screen and review audit retention, privacy and export requirements.
+6. Perform an independent security review before production customer data is accepted.
+7. Configure production secrets, allowed origins, deployment, backups, monitoring and incident recovery.
 
 ## Current implementation boundary
 

@@ -18,7 +18,7 @@ function Donut({done,overdue,total}) {
   </svg></div>;
 }
 
-export default function ExecutiveOverview({tasks=[],departments=[],events=[],activity=[],members=[],canViewTeam=false,timezone="Africa/Johannesburg",onNavigate}) {
+export default function ExecutiveOverview({tasks=[],departments=[],events=[],activity=[],members=[],canViewTeam=false,timezone="Africa/Johannesburg",onNavigate,notes="",setNotes=()=>{},onAnalyse=()=>{},busy=false,suggestions=[],summary="",notice=""}) {
   const now = new Date();
   const today = new Intl.DateTimeFormat("en-CA",{timeZone:timezone,year:"numeric",month:"2-digit",day:"2-digit"}).format(now);
   const done = tasks.filter(t=>t.status==="done").length;
@@ -45,6 +45,26 @@ export default function ExecutiveOverview({tasks=[],departments=[],events=[],act
         <div className="tp-reference-date">▦ &nbsp;{now.toLocaleDateString("en-ZA",{weekday:"long",day:"numeric",month:"long",year:"numeric"})} &nbsp; | &nbsp; {now.toLocaleTimeString("en-ZA",{hour:"2-digit",minute:"2-digit"})}</div>
       </div>
       <div className="tp-reference-wave one"/><div className="tp-reference-wave two"/>
+    </section>
+
+    <section className="tp-home-capture" aria-labelledby="tp-home-capture-title">
+      <div className="tp-home-capture-copy">
+        <span className="tp-home-capture-kicker">✦ YOUR WORK STARTS HERE</span>
+        <h2 id="tp-home-capture-title">Turn your notes into clear next steps.</h2>
+        <p>Paste meeting notes, project updates or rough thoughts. TaskPilot AI will find the real commitments and prepare actions for your review.</p>
+        <div className="tp-home-capture-trust"><span>✓ Owners aren't guessed</span><span>✓ Deadlines need evidence</span><span>✓ You approve every action</span></div>
+      </div>
+      <div className="tp-home-capture-input">
+        <label htmlFor="tp-home-notes">PASTE YOUR NOTES</label>
+        <textarea id="tp-home-notes" value={notes} onChange={(event)=>setNotes(event.target.value)} placeholder="Example: Sarah will send the revised proposal by Friday. We moved the planning meeting to next week…" />
+        <div className="tp-home-capture-actions">
+          <span>{suggestions.length ? suggestions.length+" suggestion"+(suggestions.length===1?"":"s")+" awaiting review" : "Your notes stay here until you analyse them."}</span>
+          <button className="tp-primary-button" disabled={busy || (!notes.trim() && suggestions.length===0)} onClick={suggestions.length ? ()=>onNavigate?.("assistant") : onAnalyse}>{busy ? "Analysing notes…" : suggestions.length ? "Review pending actions" : "✦ Analyse notes"}</button>
+        </div>
+        {summary && <div className="tp-home-capture-summary"><b>AI SUMMARY</b><p>{summary}</p></div>}
+        {notice && <p className="tp-home-capture-notice" role="status">{notice}</p>}
+        {suggestions.length>0 && <button className="tp-home-review-link" onClick={()=>onNavigate?.("assistant")}>Review and approve your {suggestions.length} proposed action{suggestions.length===1?"":"s"} →</button>}
+      </div>
     </section>
 
     <section className="tp-reference-kpis" aria-label="Executive metrics">

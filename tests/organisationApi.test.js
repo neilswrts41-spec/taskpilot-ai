@@ -298,6 +298,40 @@ test("organisation API isolates company data and links departments, tasks and ca
     assert.equal(completed.status, 200);
     assert.equal(completed.body.task.status, "done");
 
+    const employeeMembership = await adminPool.query(
+      "SELECT id FROM public.organisation_memberships WHERE organisation_id = $1 AND user_id = $2",
+      [organisationId, employeeRow.rows[0].id]
+    );
+    app.locals.testAuthUser = manager;
+    const managerCannotChangeMembership = await request(server, "PATCH", `/api/organisations/${organisationId}/members/${employeeMembership.rows[0].id}`, { role: "department_manager" });
+    assert.equal(managerCannotChangeMembership.status, 403);
+
+    app.locals.testAuthUser = owner;
+    const memberReassigned = await request(server, "PATCH", `/api/organisations/${organisationId}/members/${employeeMembership.rows[0].id}`, {
+      role: "contributor", departmentId: operations.id
+    });
+    assert.equal(memberReassigned.status, 200);
+    assert.equal(memberReassigned.body.member.departmentId, operations.id);
+
+    const memberSuspended = await request(server, "PATCH", `/api/organisations/${organisationId}/members/${employeeMembership.rows[0].id}`, { status: "suspended" });
+    assert.equal(memberSuspended.status, 200);
+    assert.equal(memberSuspended.body.member.status, "suspended");
+    const activeDirectory = await request(server, "GET", `/api/organisations/${organisationId}/members`);
+    assert.ok(activeDirectory.body.members.every((item) => item.id !== employeeRow.rows[0].id));
+    const adminDirectory = await request(server, "GET", `/api/organisations/${organisationId}/members?includeInactive=true`);
+    assert.equal(adminDirectory.body.members.find((item) => item.id === employeeRow.rows[0].id).status, "suspended");
+
+    const memberReactivated = await request(server, "PATCH", `/api/organisations/${organisationId}/members/${employeeMembership.rows[0].id}`, { status: "active" });
+    assert.equal(memberReactivated.status, 200);
+    assert.equal(memberReactivated.body.member.status, "active");
+
+    const ownerMembership = await adminPool.query(
+      "SELECT id FROM public.organisation_memberships WHERE organisation_id = $1 AND user_id = $2",
+      [organisationId, ownerUserRecord.rows[0].id]
+    );
+    const lastOwnerSuspension = await request(server, "PATCH", `/api/organisations/${organisationId}/members/${ownerMembership.rows[0].id}`, { status: "suspended" });
+    assert.equal(lastOwnerSuspension.status, 409);
+
     app.locals.testAuthUser = outsider;
     const forbiddenDelete = await request(server, "DELETE", `/api/organisations/${organisationId}/tasks/${taskId}`);
     assert.equal(forbiddenDelete.status, 403);

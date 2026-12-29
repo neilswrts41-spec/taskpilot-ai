@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { authClient } from "./authClient.js";
 
-export default function AuthScreen() {
+export default function AuthScreen({ invitationPending = false }) {
   const [mode, setMode] = useState("signin");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -74,7 +74,7 @@ export default function AuthScreen() {
       </div>
       <span className="auth-kicker">YOUR EXECUTIVE WORKSPACE</span>
       <h1>{mode === "signup" ? "Create your account" : mode === "verify" ? "Verify your email" : "Welcome back"}</h1>
-      <p className="auth-intro">{mode === "verify" ? "Enter the code we sent to your inbox to secure your account." : "Bring your people, priorities and departmental work into one clear view."}</p>
+      <p className="auth-intro">{invitationPending && mode !== "verify" ? "You have a company invitation. Use the exact email address the invitation was sent to, verify it, and TaskPilot will securely connect your account." : mode === "verify" ? "Enter the code we sent to your inbox to secure your account." : "Bring your people, priorities and departmental work into one clear view."}</p>
       <form onSubmit={submit} className="auth-form">
         {mode === "signup" && <label>Your name<input autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required placeholder="Full name"/></label>}
         <label>Email address<input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="you@company.com"/></label>
