@@ -30,14 +30,15 @@ Do not create another database role just to satisfy CI. Do not use Production cr
 
 ## Required GitHub Actions configuration
 
-In the GitHub repository, open Settings > Secrets and variables > Actions. Add the two database connection strings under Secrets and the public Auth base URL and JWKS URL under Variables.
+In the GitHub repository, open Settings > Secrets and variables > Actions. Add the two database connection strings under Secrets and the public Auth base URL under Variables.
 
 | Setting | Exact source |
 |---|---|
 | `TASKPILOT_TEST_DATABASE_URL` | Connection string for database `taskpilot`, role `taskpilot_app`, branch `ci-test` |
 | `TASKPILOT_TEST_DATABASE_ADMIN_URL` | Connection string for database `taskpilot`, role `taskpilot_owner`, branch `ci-test` |
 | `TASKPILOT_TEST_NEON_AUTH_URL` (Actions variable) | Neon Auth base URL for branch `ci-test`; public client endpoint, not a credential |
-| `TASKPILOT_TEST_NEON_AUTH_JWKS_URL` (Actions variable) | JWKS URL for the same `ci-test` branch; public verification endpoint |
+
+The workflow pins the matching public JWKS verification endpoint for `ci-test` directly in `.github/workflows/ci.yml`; it does not need a separate GitHub variable. This endpoint is public and is used by the backend to verify Auth tokens.
 
 Use Neon Console's **Connect** panel or the connected Neon project to obtain the branch-specific connection strings. Select the named role and database shown above. The Auth URL is the `base_url` shown in the Neon Auth configuration for `ci-test`.
 
@@ -46,14 +47,14 @@ The integration test deliberately requires both database URLs. It uses `taskpilo
 ## Safety requirements
 
 - Never use Production or Development credentials in GitHub Actions.
-- Keep both database connection strings in GitHub Actions secrets; never commit them or print them in logs. Store the public Neon Auth base URL and JWKS URL as Actions variables.
+- Keep both database connection strings in GitHub Actions secrets; never commit them or print them in logs. Store the public Neon Auth base URL as an Actions variable.
 - The privileged owner connection is restricted operationally to the dedicated isolated CI branch. Do not reuse it in the application runtime.
 - Do not use local `.env`, `.env.taskpilot` or `.env.test` files in GitHub Actions.
 - The workflow fails early if any required test configuration is missing; it must not silently skip the database integration test.
 
 ## First-run verification
 
-After the workflow is committed and pushed and the two database secrets and both Auth endpoint variables are configured:
+After the workflow is committed and pushed and the two database secrets and Auth endpoint variable are configured:
 
 1. Open the repository's **Actions** tab.
 2. Open the **TaskPilot CI** run for the pushed commit.
@@ -70,4 +71,4 @@ This is continuous integration (CI), not continuous deployment (CD). It validate
 
 The organisation integration test loads `.env.test` before importing the API/database modules. It deliberately does not fall back to the developer database in `.env.taskpilot` when `DATABASE_URL` is missing.
 
-For a local integration-test run, configure both `DATABASE_URL` and `DATABASE_ADMIN_URL` in `.env.test` using the `ci-test` branch connection strings and the roles listed above. Without both values, the integration test is skipped locally. GitHub Actions supplies both values through two repository secrets and two repository variables, and its preflight check prevents the CI run from silently skipping the integration test.
+For a local integration-test run, configure both `DATABASE_URL` and `DATABASE_ADMIN_URL` in `.env.test` using the `ci-test` branch connection strings and the roles listed above. Without both values, the integration test is skipped locally. GitHub Actions supplies both values through two repository secrets and the Auth base URL through one repository variable; its preflight check prevents the CI run from silently skipping the integration test.

@@ -26,7 +26,7 @@ jobs:
       DATABASE_ADMIN_URL: ${{ secrets.TASKPILOT_TEST_DATABASE_ADMIN_URL }}
       VITE_NEON_AUTH_URL: ${{ vars.TASKPILOT_TEST_NEON_AUTH_URL }}
       NEON_AUTH_BASE_URL: ${{ vars.TASKPILOT_TEST_NEON_AUTH_URL }}
-      NEON_AUTH_JWKS_URL: ${{ vars.TASKPILOT_TEST_NEON_AUTH_JWKS_URL }}
+      NEON_AUTH_JWKS_URL: https://ep-restless-cherry-b6yxysh8.neonauth.c-2.sa-east-1.aws.neon.tech/taskpilot/auth/.well-known/jwks.json
       PORT: 8787
       APP_ORIGINS: http://127.0.0.1:4173
 
@@ -57,7 +57,7 @@ jobs:
             fi
           done
           if [ "$missing" -ne 0 ]; then
-            echo "Configure the two TASKPILOT_TEST_* database secrets and both TASKPILOT_TEST_NEON_AUTH_* Actions variables."
+            echo "Configure the two TASKPILOT_TEST_* database secrets and the TASKPILOT_TEST_NEON_AUTH_URL Actions variable."
             echo "Use a dedicated Neon development/test branch. Never use production credentials."
             exit 1
           fi
