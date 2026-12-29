@@ -4,6 +4,98 @@
 
 TaskPilot is a multi-organisation work-coordination application. It combines note capture, human-reviewed AI actions, department ownership, an executive overview and an operational calendar. AI suggestions are never silently approved.
 
+## System architecture diagram
+
+The visual system map below is a standalone SVG diagram designed for clear viewing in VS Code Markdown Preview and in the repository. The Mermaid source is retained underneath for future editing.
+
+![TaskPilot AI enterprise system architecture](docs/taskpilot-architecture.svg)
+
+### Editable diagram source
+
+```mermaid
+flowchart TB
+    subgraph PEOPLE["People and workspaces"]
+        OWNER["Owner / Executive"]
+        MANAGER["Department Manager"]
+        MEMBER["Contributor"]
+        EXEC["Executive Command Centre"]
+        DEPT["Department Workspaces<br/>Operations · Finance · HR · IT · Sales · Administration"]
+        CAL["Shared Operational Calendar<br/>Meetings · Reviews · Milestones · Reminders"]
+        NOTES["Note Capture and AI Suggestions"]
+        APPROVAL["Human Review and Approval"]
+    end
+
+    subgraph APP["TaskPilot application"]
+        WEB["React Web Application"]
+        API["Backend API"]
+        AUTHZ["JWT Verification<br/>Identity and organisation scope"]
+        SERVICES["Organisation-aware services"]
+        CTX["withUserContext<br/>Transaction-local auth subject"]
+    end
+
+    subgraph EXTERNAL["External services"]
+        NEONAUTH["Neon Auth<br/>Registration · Verification · Sessions"]
+        GROQ["Groq AI<br/>Suggestion generation"]
+    end
+
+    subgraph DATA["Neon PostgreSQL — tenant-isolated data"]
+        RLS["Row-Level Security<br/>Forced RLS · least-privilege app role"]
+        ORG[("Organisations")]
+        USERS[("App Users")]
+        MEMBERSHIPS[("Organisation Memberships")]
+        DEPARTMENTS[("Departments")]
+        TASKS[("Tasks")]
+        EVENTS[("Calendar Events")]
+        AUDIT[("Audit Events")]
+    end
+
+    OWNER --> EXEC
+    MANAGER --> DEPT
+    MEMBER --> DEPT
+    EXEC --> WEB
+    DEPT --> WEB
+    CAL --> WEB
+    NOTES --> WEB
+    WEB <--> NEONAUTH
+    WEB --> API
+    API --> AUTHZ --> SERVICES --> CTX --> RLS
+    RLS --- ORG
+    RLS --- USERS
+    RLS --- MEMBERSHIPS
+    RLS --- DEPARTMENTS
+    RLS --- TASKS
+    RLS --- EVENTS
+    RLS --- AUDIT
+
+    SERVICES --> GROQ
+    GROQ --> NOTES
+    NOTES --> APPROVAL
+    APPROVAL -->|Approved actions only| SERVICES
+
+    TASKS -. "Due dates appear as derived calendar entries" .-> CAL
+    EVENTS -. "May link to a same-organisation task" .-> TASKS
+    SERVICES -->|Record important changes| AUDIT
+
+    classDef people fill:#e8f0ff,stroke:#4777c8,color:#172b4d
+    classDef app fill:#e8f5f2,stroke:#368b78,color:#153b34
+    classDef data fill:#fff2df,stroke:#c68a35,color:#4a3214
+    classDef external fill:#f1eaff,stroke:#8664bd,color:#34204f
+    class OWNER,MANAGER,MEMBER,EXEC,DEPT,CAL,NOTES,APPROVAL people
+    class WEB,API,AUTHZ,SERVICES,CTX app
+    class RLS,ORG,USERS,MEMBERSHIPS,DEPARTMENTS,TASKS,EVENTS,AUDIT data
+    class NEONAUTH,GROQ external
+```
+
+### Architecture boundaries
+
+- The organisation is the tenant boundary. A user's membership determines their role and optional department within each organisation.
+- The Executive Command Centre presents organisation-wide reporting from shared organisation records; department workspaces constrain operational work by role and department.
+- The shared calendar combines persistent calendar events with task due dates derived from task records. Task deadlines are not duplicated as separate event records.
+- AI may propose actions from notes, but a person must explicitly approve a suggestion before it becomes an operational action.
+- Neon Auth owns credentials and sessions. The API verifies bearer tokens and derives identity from the verified JWT; browser-supplied user IDs are not trusted.
+- Organisation database operations run inside a transaction that sets the verified identity in transaction-local context. Forced RLS provides an additional database-enforced tenant boundary.
+- Important changes are written to audit records. The browser never receives database connection strings or the Groq API key.
+
 ## Tenant model
 
 - An organisation is the tenant boundary.

@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1040" viewBox="0 0 1600 1040" role="img" aria-labelledby="title desc">
+<title id="title">TaskPilot AI — System Architecture</title>
+<desc id="desc">Architecture diagram showing users and product workspaces, the React application and API security layer, external identity and AI services, and tenant-isolated Neon PostgreSQL storage.</desc>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b1427"/><stop offset="1" stop-color="#142746"/></linearGradient>
+  <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#244b83"/><stop offset="1" stop-color="#19345e"/></linearGradient>
+  <linearGradient id="teal" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#145b5b"/><stop offset="1" stop-color="#123e4b"/></linearGradient>
+  <linearGradient id="violet" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#563b83"/><stop offset="1" stop-color="#34295d"/></linearGradient>
+  <linearGradient id="amber" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#765126"/><stop offset="1" stop-color="#4a351f"/></linearGradient>
+  <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#020817" flood-opacity=".38"/></filter>
+  <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10Z" fill="#8eb8ff"/></marker>
+  <marker id="arrowTeal" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10Z" fill="#67d6c0"/></marker>
+  <style>
+    text{font-family:Inter,Segoe UI,Arial,sans-serif;fill:#edf4ff}
+    .eyebrow{font-size:15px;font-weight:700;letter-spacing:2.6px;fill:#9bb7dd}
+    .heading{font-size:23px;font-weight:700}
+    .sub{font-size:15px;fill:#c0d0e8}
+    .cardTitle{font-size:19px;font-weight:700}
+    .body{font-size:15px;fill:#d1def0}
+    .small{font-size:13px;fill:#aebfd8}
+    .panel{stroke-width:1.5;rx:22;filter:url(#shadow)}
+    .node{stroke:#7e9fc8;stroke-opacity:.48;stroke-width:1.3;rx:14}
+    .flow{fill:none;stroke:#8eb8ff;stroke-width:3;marker-end:url(#arrow)}
+    .flow2{fill:none;stroke:#67d6c0;stroke-width:3;marker-end:url(#arrowTeal)}
+    .dashed{stroke-dasharray:8 8}
+  </style>
+</defs>
+<rect width="1600" height="1040" fill="url(#bg)"/>
+<circle cx="1430" cy="110" r="260" fill="#2763a8" opacity=".09"/>
+<circle cx="130" cy="900" r="300" fill="#18a58c" opacity=".06"/>
+<text x="72" y="66" class="eyebrow">TASKPILOT AI  /  PLATFORM BLUEPRINT</text>
+<text x="72" y="112" font-size="38" font-weight="750">Enterprise system architecture</text>
+<text x="72" y="145" class="sub">A multi-organisation command centre with human-approved AI and database-enforced tenant boundaries.</text>
+
+<!-- LAYER 1 -->
+<rect x="64" y="184" width="1472" height="220" fill="#142947" fill-opacity=".72" stroke="#54749d" class="panel"/>
+<text x="92" y="220" class="eyebrow">01  /  PEOPLE &amp; PRODUCT EXPERIENCE</text>
+<rect x="92" y="244" width="240" height="124" fill="url(#blue)" class="node"/>
+<text x="116" y="279" class="cardTitle">People &amp; roles</text>
+<text x="116" y="310" class="body">Owner / Executive</text><text x="116" y="335" class="body">Department Manager</text><text x="116" y="358" class="body">Contributor</text>
+<path d="M332 306 H380" class="flow"/>
+<rect x="390" y="244" width="320" height="124" fill="url(#blue)" class="node"/>
+<text x="414" y="279" class="cardTitle">Executive Command Centre</text>
+<text x="414" y="310" class="body">Organisation overview &amp; reporting</text>
+<text x="414" y="335" class="body">Priorities · ownership · progress</text>
+<text x="414" y="358" class="small">Leadership visibility</text>
+<rect x="734" y="244" width="320" height="124" fill="url(#blue)" class="node"/>
+<text x="758" y="279" class="cardTitle">Department workspaces</text>
+<text x="758" y="310" class="body">Teams · tasks · assignments</text>
+<text x="758" y="335" class="body">Operations · Finance · HR · IT</text>
+<text x="758" y="358" class="small">Role and department scoped</text>
+<rect x="1078" y="244" width="426" height="124" fill="url(#blue)" class="node"/>
+<text x="1102" y="279" class="cardTitle">Shared operational calendar</text>
+<text x="1102" y="310" class="body">Meetings · reviews · milestones</text>
+<text x="1102" y="335" class="body">Task deadlines appear as derived entries</text>
+<text x="1102" y="358" class="small">One coordinated view of commitments</text>
+
+<!-- LAYER 2 -->
+<rect x="64" y="432" width="1472" height="220" fill="#102d39" fill-opacity=".78" stroke="#3e8d88" class="panel"/>
+<text x="92" y="468" class="eyebrow">02  /  APPLICATION &amp; CONTROL LAYER</text>
+<rect x="92" y="492" width="260" height="124" fill="url(#teal)" class="node"/>
+<text x="116" y="528" class="cardTitle">React web application</text>
+<text x="116" y="559" class="body">Screens · forms · dashboards</text>
+<text x="116" y="584" class="small">Bearer token sent to API</text>
+<path d="M352 554 H408" class="flow2"/>
+<rect x="418" y="492" width="280" height="124" fill="url(#teal)" class="node"/>
+<text x="442" y="528" class="cardTitle">Backend API</text>
+<text x="442" y="559" class="body">JWT signature + issuer check</text>
+<text x="442" y="584" class="small">Identity derived from verified token</text>
+<path d="M698 554 H754" class="flow2"/>
+<rect x="764" y="492" width="300" height="124" fill="url(#teal)" class="node"/>
+<text x="788" y="528" class="cardTitle">Organisation services</text>
+<text x="788" y="559" class="body">Role + department authorisation</text>
+<text x="788" y="584" class="small">No trust in browser-supplied user IDs</text>
+<path d="M1064 554 H1120" class="flow2"/>
+<rect x="1130" y="492" width="374" height="124" fill="url(#teal)" class="node"/>
+<text x="1154" y="528" class="cardTitle">withUserContext transaction</text>
+<text x="1154" y="559" class="body">Sets verified identity in transaction</text>
+<text x="1154" y="584" class="small">Commit / rollback · tenant context</text>
+
+<!-- External service rail -->
+<path d="M222 616 V682 H362 V718" class="flow dashed"/>
+<rect x="92" y="718" width="300" height="112" fill="url(#violet)" class="node"/>
+<text x="116" y="754" class="cardTitle">Neon Auth</text>
+<text x="116" y="785" class="body">Registration · verification · sessions</text>
+<text x="116" y="809" class="small">Identity provider</text>
+<path d="M392 774 H432" class="flow"/>
+<rect x="442" y="718" width="338" height="112" fill="url(#violet)" class="node"/>
+<text x="466" y="754" class="cardTitle">Groq AI note analysis</text>
+<text x="466" y="785" class="body">Generate suggested actions from notes</text>
+<text x="466" y="809" class="small">AI output is a proposal, not an instruction</text>
+<path d="M780 774 H820" class="flow"/>
+<rect x="830" y="718" width="310" height="112" fill="url(#violet)" class="node"/>
+<text x="854" y="754" class="cardTitle">Human approval gate</text>
+<text x="854" y="785" class="body">Review evidence · approve or reject</text>
+<text x="854" y="809" class="small">Only approved actions enter workflows</text>
+<path d="M1140 774 H1180 V652" class="flow dashed"/>
+<text x="1200" y="756" class="small">Approved action returns</text>
+<text x="1200" y="777" class="small">to organisation services</text>
+
+<!-- DATABASE -->
+<rect x="64" y="864" width="1472" height="128" fill="#32291c" fill-opacity=".92" stroke="#b58a4b" class="panel"/>
+<text x="92" y="900" class="eyebrow">03  /  DATA &amp; TENANT SECURITY</text>
+<text x="92" y="941" class="heading">Neon PostgreSQL</text>
+<text x="92" y="967" class="small">Forced Row-Level Security · least-privilege app role · tenant-scoped API queries</text>
+<g>
+ <rect x="550" y="912" width="140" height="54" fill="url(#amber)" class="node"/><text x="620" y="945" text-anchor="middle" class="body">Organisations</text>
+ <rect x="702" y="912" width="140" height="54" fill="url(#amber)" class="node"/><text x="772" y="945" text-anchor="middle" class="body">Memberships</text>
+ <rect x="854" y="912" width="140" height="54" fill="url(#amber)" class="node"/><text x="924" y="945" text-anchor="middle" class="body">Departments</text>
+ <rect x="1006" y="912" width="110" height="54" fill="url(#amber)" class="node"/><text x="1061" y="945" text-anchor="middle" class="body">Tasks</text>
+ <rect x="1128" y="912" width="150" height="54" fill="url(#amber)" class="node"/><text x="1203" y="945" text-anchor="middle" class="body">Calendar</text>
+ <rect x="1290" y="912" width="210" height="54" fill="url(#amber)" class="node"/><text x="1395" y="945" text-anchor="middle" class="body">Audit events</text>
+</g>
+<path d="M1317 616 V850 H1020 V864" class="flow2"/>
+<text x="1340" y="844" class="small">Scoped data access</text>
+<text x="72" y="1022" class="small">Conceptual system view • Solid lines: primary flow • Dashed lines: supporting / approval relationships</text>
+</svg>
