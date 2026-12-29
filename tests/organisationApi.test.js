@@ -67,6 +67,19 @@ function request(server, method, path, body) {
   });
 }
 
+async function waitForAuditEvent(organisationId, action, entityId) {
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline) {
+    const { rows } = await adminPool.query(
+      "SELECT id FROM public.audit_events WHERE organisation_id = $1 AND action = $2 AND entity_id = $3 LIMIT 1",
+      [organisationId, action, entityId]
+    );
+    if (rows[0]) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`Timed out waiting for committed audit event: ${action} (${entityId})`);
+}
+
 async function cleanOrganisation(organisationId) {
   if (!organisationId) return;
   const cleanupSteps = [
@@ -385,6 +398,9 @@ test("organisation API isolates company data and links departments, tasks and ca
     app.locals.testAuthUser = owner;
     const ownerDelete = await request(server, "DELETE", `/api/organisations/${organisationId}/tasks/${taskId}`);
     assert.equal(ownerDelete.status, 204);
+    reportStage("WAIT for final task.deleted audit event to commit before fixture cleanup");
+    await waitForAuditEvent(organisationId, "task.deleted", taskId);
+    reportStage("DONE waiting for final task.deleted audit event");
   } finally {
     reportStage("START cleanup owner organisation");
     await cleanOrganisation(organisationId);

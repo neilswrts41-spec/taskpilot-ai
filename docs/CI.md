@@ -52,7 +52,8 @@ The integration test has bounded waits so a stalled operation fails with a usefu
 - Fixture/admin database connections have a 15-second connection timeout, a 20-second statement timeout and a 25-second client query timeout.
 - Each HTTP request made by the integration test has a 20-second socket-inactivity timeout and a separate 20-second wall-clock deadline; failures report the method and route.
 - The complete organisation integration test has an eight-minute test timeout, and GitHub Actions enforces a separate 10-minute timeout on the entire Node.js test-suite step.
-- Test diagnostics record API request start/completion, manager/employee fixture-membership setup, each cleanup operation and test-server shutdown. On failure, these identify the last completed operation.
+- Before cleanup, the integration test waits for the final task-deletion audit event to become visible to the admin connection. This avoids racing fixture cleanup against the API transaction commit.
+- Test diagnostics record API request start/completion, manager/employee fixture-membership setup, the final audit-commit wait, each cleanup operation and test-server shutdown. On failure, these identify the last completed operation.
 - Test-server shutdown has a 10-second deadline and force-closes remaining test connections if necessary.
 
 These limits are for automated verification and do not change the database role permissions or tenant access policies.
