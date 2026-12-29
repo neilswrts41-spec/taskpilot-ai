@@ -1,7 +1,7 @@
 ﻿import { test, expect } from '@playwright/test';
 
 test('sign-in screen renders and account-mode switch works', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.addStyleTag({ content: '*, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; }' });
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
   await expect(page.getByLabel('Email address')).toBeVisible();
