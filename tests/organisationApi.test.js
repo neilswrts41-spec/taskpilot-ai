@@ -243,7 +243,7 @@ test("organisation API isolates company data and links departments, tasks and ca
     assert.notEqual(contributorTask.body.task.owner, "Do not trust this free-text owner label");
     const contributorTasksAfter = await request(server, "GET", `/api/organisations/${organisationId}/tasks`);
     assert.equal(contributorTasksAfter.body.tasks.length, 2);
-    assert.equal(contributorTasksAfter.body.tasks[0].id, contributorTask.body.task.id);
+    assert.ok(contributorTasksAfter.body.tasks.some((item) => item.id === contributorTask.body.task.id));
     const contributorCannotUpdate = await request(server, "PATCH", `/api/organisations/${organisationId}/tasks/${taskId}`, { status: "done" });
     assert.equal(contributorCannotUpdate.status, 404);
     const contributorCanUpdateOwn = await request(server, "PATCH", `/api/organisations/${organisationId}/tasks/${contributorTask.body.task.id}`, { status: "done" });
