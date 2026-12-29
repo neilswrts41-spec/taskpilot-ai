@@ -63,6 +63,7 @@ jobs:
           fi
 
       - name: Run complete Node.js test suite
+        timeout-minutes: 10
         run: npm test
 
       - name: Run Playwright browser tests

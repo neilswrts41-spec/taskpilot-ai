@@ -13,7 +13,8 @@ const { default: app } = await import("../server/app.js");
 const { pool } = await import("../server/db.js");
 const adminPool = process.env.DATABASE_ADMIN_URL ? new pg.Pool({
   connectionString: process.env.DATABASE_ADMIN_URL,
-  max: 1,
+  max: 2,
+  idleTimeoutMillis: 10000,
   connectionTimeoutMillis: 15000,
   statement_timeout: 20000,
   query_timeout: 25000
@@ -27,6 +28,14 @@ function request(server, method, path, body) {
     const data = body === undefined ? "" : JSON.stringify(body);
     const label = `${method} ${path}`;
     reportStage(`START ${label}`);
+    let settled = false;
+    let deadline;
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline);
+      callback(value);
+    };
     const req = http.request({
       hostname: "127.0.0.1",
       port: server.address().port,
@@ -41,14 +50,18 @@ function request(server, method, path, body) {
         try {
           const result = { status: res.statusCode, body: raw ? JSON.parse(raw) : null };
           reportStage(`DONE ${label} -> HTTP ${result.status}`);
-          resolve(result);
+          finish(resolve, result);
         } catch (error) {
-          reject(new Error(`${label} returned invalid JSON: ${error.message}`));
+          finish(reject, new Error(`${label} returned invalid JSON: ${error.message}`));
         }
       });
+      res.on("close", () => {
+        if (!res.complete) finish(reject, new Error(`${label} response closed before completion`));
+      });
     });
-    req.setTimeout(20000, () => req.destroy(new Error(`${label} timed out after 20 seconds`)));
-    req.on("error", (error) => reject(new Error(`${label} failed: ${error.message}`)));
+    deadline = setTimeout(() => req.destroy(new Error(`${label} exceeded its 20-second deadline`)), 20000);
+    req.setTimeout(20000, () => req.destroy(new Error(`${label} timed out after 20 seconds of socket inactivity`)));
+    req.on("error", (error) => finish(reject, new Error(`${label} failed: ${error.message}`)));
     if (data) req.write(data);
     req.end();
   });
@@ -56,12 +69,19 @@ function request(server, method, path, body) {
 
 async function cleanOrganisation(organisationId) {
   if (!organisationId) return;
-  await adminPool.query("DELETE FROM public.audit_events WHERE organisation_id = $1", [organisationId]);
-  await adminPool.query("DELETE FROM public.calendar_events WHERE organisation_id = $1", [organisationId]);
-  await adminPool.query("DELETE FROM public.tasks WHERE organisation_id = $1", [organisationId]);
-  await adminPool.query("DELETE FROM public.organisation_memberships WHERE organisation_id = $1", [organisationId]);
-  await adminPool.query("DELETE FROM public.departments WHERE organisation_id = $1", [organisationId]);
-  await adminPool.query("DELETE FROM public.organisations WHERE id = $1", [organisationId]);
+  const cleanupSteps = [
+    ["audit events", "DELETE FROM public.audit_events WHERE organisation_id = $1"],
+    ["calendar events", "DELETE FROM public.calendar_events WHERE organisation_id = $1"],
+    ["tasks", "DELETE FROM public.tasks WHERE organisation_id = $1"],
+    ["memberships", "DELETE FROM public.organisation_memberships WHERE organisation_id = $1"],
+    ["departments", "DELETE FROM public.departments WHERE organisation_id = $1"],
+    ["organisation", "DELETE FROM public.organisations WHERE id = $1"]
+  ];
+  for (const [label, sql] of cleanupSteps) {
+    reportStage(`START cleanup ${label} for ${organisationId}`);
+    await adminPool.query(sql, [organisationId]);
+    reportStage(`DONE cleanup ${label} for ${organisationId}`);
+  }
 }
 
 test("organisation API isolates company data and links departments, tasks and calendar events", { skip: !pool || !adminPool, timeout: 8 * 60 * 1000 }, async (t) => {
@@ -366,9 +386,24 @@ test("organisation API isolates company data and links departments, tasks and ca
     const ownerDelete = await request(server, "DELETE", `/api/organisations/${organisationId}/tasks/${taskId}`);
     assert.equal(ownerDelete.status, 204);
   } finally {
+    reportStage("START cleanup owner organisation");
     await cleanOrganisation(organisationId);
+    reportStage("DONE cleanup owner organisation; START cleanup outsider organisation");
     await cleanOrganisation(outsiderOrganisationId);
+    reportStage("DONE cleanup outsider organisation; START cleanup test users");
     await adminPool.query("DELETE FROM public.app_users WHERE auth_subject IN ($1, $2, $3, $4)", [identity, outsiderIdentity, managerIdentity, employeeIdentity]);
-    await new Promise((resolve) => server.close(resolve));
+    reportStage("DONE cleanup test users; START closing test API server");
+    await new Promise((resolve, reject) => {
+      const closeDeadline = setTimeout(() => {
+        server.closeAllConnections();
+        reject(new Error("Test API server did not close within 10 seconds."));
+      }, 10000);
+      server.close((error) => {
+        clearTimeout(closeDeadline);
+        if (error) reject(error);
+        else resolve();
+      });
+    });
+    reportStage("DONE closing test API server");
   }
 });
