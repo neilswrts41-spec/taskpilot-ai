@@ -1,6 +1,6 @@
 # TaskPilot AI — AI scenario testing
 
-**Verification date:** 23 December 2026  
+**Original scenario run:** 23 December 2026
 **Environment:** Local Express API with the configured Groq integration and organisation department allowlist.
 
 ## Test method and scope
@@ -82,7 +82,7 @@ The completed supplier database update and monthly operations report were exclud
 
 ## Normalisation safeguards
 
-- Owner suggestions are retained only when the person's name appears in the verified source sentence.
+- Owner candidates are retained only when the verified source sentence explicitly attributes responsibility to that person. A mere mention, attendance or receipt of information is not enough.
 - Department assignments are derived from an explicit department heading or inline department/team label, and must match the organisation's department allowlist.
 - Due dates are derived from verified source evidence and require an explicit year.
 - Model-generated source quotes must be exact substrings of the original notes.
@@ -116,3 +116,15 @@ The latest local verification was repeated after the membership-administration a
 - Complete browser acceptance for the implemented invitation and membership-management experience.
 - Verify production environment configuration and a Vercel preview deployment.
 - Re-run the three scenarios through the deployed application and verify the full UI-to-database journey.
+
+## Action-ownership release update - 1 January 2027
+
+The action-ownership branch adds a stricter responsibility-evidence rule and a human confirmation step. The earlier live Groq scenario outputs above are historical observations from before that stricter rule; they must not be presented as proof that the revised owner-normalisation behaviour has passed live-provider scenario retesting.
+
+Current automated evidence on commit 69c55984c8c2a3396a5b5769627e39562a648897:
+
+- 36 local tests passed; one Neon integration test was skipped locally because isolated CI credentials are not present.
+- GitHub Actions run 9 passed, including the isolated Neon organisation integration and Chromium browser checks.
+- npm run build passed.
+- The Vercel Preview deployment is READY and its home page and API health endpoint have returned HTTP 200 / healthy.
+- Manual browser acceptance of fresh registration, email verification, sign-in, first-workspace onboarding and the full AI review-to-persistence journey remains outstanding.

@@ -16,6 +16,9 @@ These two captures are historical UI snapshots from 20–21 December 2026, befor
 
 ![TaskPilot AI early reports and insights](docs/screenshots/reports-and-insights.png)
 
+## Preview demo
+
+
 ## Current capabilities
 
 - Register and sign in using Neon Auth email/password authentication.
@@ -24,7 +27,7 @@ These two captures are historical UI snapshots from 20–21 December 2026, befor
 - Belong to multiple organisation workspaces and switch between them.
 - Analyse notes through the server-side Groq integration.
 - Review AI suggestions before approving them into the action register.
-- Keep evidence-backed AI owner suggestions separate from verified workspace-member assignments.
+- Retain AI owner candidates only when the source explicitly states responsibility; keep candidates separate from confirmed workspace-member assignments.
 - Manage organisation members in Company Administration: invite by secure single-use link, accept only after verified-email authentication, assign roles and departments, and suspend/reactivate access.
 - View active, suspended and pending-invitation records separately; pending invitations cannot be edited as active memberships.
 - Record membership role, department and access changes in the organisation audit log.
@@ -80,7 +83,7 @@ Important: `db/migrations/001_organisation_foundation.sql` is a historical propo
 
 - `npm test` runs the unit/API tests and the Neon organisation-isolation integration test.
 - `npm run build` verifies the production frontend bundle.
-- Verification refreshed on 27 December 2026: 30 deterministic tests passed across API validation, invitation-token handling, AI normalisation, schema constraints, task storage and Vercel entry-point behaviour; the Neon organisation API integration test also passed (31 total, 0 failed). The Vite production build and Vercel asset preparation passed. The database integration test takes about 189 seconds on the development laptop.
+- Latest verification on the action-ownership branch: 36 local tests passed, the production build passed, and GitHub Actions run 9 passed the isolated Neon integration and Chromium browser checks. One local database integration test is skipped when isolated CI credentials are unavailable; the CI run is the authoritative integration result.
 - `docs/SCENARIO_TESTING.md` records live Groq results for the three sample-note scenarios and an extended operations scenario. It distinguishes API-level checks from browser acceptance testing.
 
 The integration test uses `.env.test` with a local-only `DATABASE_ADMIN_URL` for cleanup. That credential is used only by the test file; the application server uses `.env.taskpilot` and the restricted application role. If `.env.test` is absent, the database integration test is skipped.
@@ -97,10 +100,10 @@ The integration test uses `.env.test` with a local-only `DATABASE_ADMIN_URL` for
 
 ## AI behaviour
 
-AI output is treated as a suggestion, never as a confirmed fact. Source quotes must match the original notes. Owner suggestions are retained only when the person's name appears in the verified source sentence. Department assignments must be supported by an explicit department heading or inline label and match the organisation's department allowlist. Dates require an explicit year in verified source evidence. Users must review each proposed action before approving it.
+AI output is treated as a suggestion, never as a confirmed fact. Source quotes must match the original notes. Owner candidates are retained only when the verified source sentence explicitly attributes responsibility to that person. A mere mention, meeting attendance or receipt of information is not enough. The reviewer must explicitly select an active organisation member to confirm assignment. Department assignments must be supported by an explicit department heading or inline label and match the organisation's department allowlist. Dates require an explicit year in verified source evidence. Users must review each proposed action before approving it.
 
 ## Product direction
 
-TaskPilot is being built as an independently functional, multi-organisation work-coordination product. A future ServiceNow integration is planned through REST APIs, OAuth 2.0 and IntegrationHub; that integration has not yet been implemented. Near-term milestones are browser acceptance of the completed membership workflows, stronger workflow/security regression tests, audit visibility, a verified Vercel preview and final portfolio evidence.
+TaskPilot is being built as an independently functional, multi-organisation work-coordination product. A future ServiceNow integration is planned through REST APIs, OAuth 2.0 and IntegrationHub; that integration has not yet been implemented. The current Preview deployment is available for demonstration, but its full authentication and onboarding journey still requires manual browser acceptance. The production Neon branch remains untouched; do not describe this Preview as production-ready.
 
 See `docs/RELEASE_PLAN.md` for the time-boxed release priorities and free-tier guardrails, and `docs/DEPLOYMENT.md` for the Vercel deployment shape and required environment variables.
