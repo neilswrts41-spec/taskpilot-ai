@@ -2,40 +2,82 @@
 
 **Verification date:** 2 January 2027  
 **Environment:** Neon development branch `br-still-band-b6bhx1ay`, database `taskpilot`  
-**Application database role:** `taskpilot_app` (not the database owner)
+**Application database role:** `taskpilot_app` (restricted; not the database owner)
 
-## Purpose and scope
+## Executive summary
 
-This record captures two controlled database-level checks against the existing development data:
+The development Preview's two sample workspaces were checked through the deployed UI. Database-level row-level security (RLS), API authentication boundaries, application authorization rules and transaction rollback were also exercised.
 
-1. Verify that each of two organisation identities can see its own organisation records but cannot read the other organisation's records through PostgreSQL row-level security (RLS).
-2. Verify that a deliberately failed transaction leaves no test record behind and does not change the existing data counts.
+The checks support the conclusion that the tested organisation data is separated and that the tested API authorization paths reject cross-organisation access. They are development verification evidence, not a penetration test, backup/restore exercise or production security certification.
 
-These checks are not a penetration test, full application/API acceptance test, backup/restore exercise, or production security certification.
+## Demo workspace acceptance
 
-## Test 1 — Cross-organisation RLS isolation
+The two existing accounts were used; no additional account or mailbox was required.
 
-The test used the restricted `taskpilot_app` role. For each read-only test transaction, the transaction-local `taskpilot.auth_subject` setting was set to the corresponding existing authenticated subject. The RLS helper `taskpilot_current_user_id()` resolves that subject to the application user; `taskpilot_has_org_access()` checks for an active membership.
+| Workspace | Departments | Tasks | Calendar events |
+|---|---:|---:|---:|
+| NovaTech Solutions | 6 | 11 | 0 |
+| The Testing Company | 6 | 12 | 6 |
 
-### Expected visibility
+The user checked both workspaces in the deployed Preview after switching accounts and confirmed that the expected departments, tasks and calendar records were displayed.
 
-| Test identity | Own organisation | Own tasks | Other organisation | Other organisation's departments/tasks/events |
-|---|---:|---:|---:|---:|
-| Neil Swarts — NovaTech Solutions | 1 | 11 | 0 | 0 |
-| Given Tester 2 — The Testing Company | 1 | 12 | 0 | 0 |
+Post-test database counts remained unchanged.
 
-### Results
+## Database-level RLS isolation
 
-- NovaTech identity returned only NovaTech Solutions and its 11 tasks.
-- The Testing Company identity returned only The Testing Company and its 12 tasks.
-- Direct queries targeting the other organisation's ID returned zero visible organisation, department, task and calendar-event rows for each identity.
-- No data was inserted, updated or deleted during these isolation queries.
+The isolation checks used the restricted `taskpilot_app` role. For each read-only transaction, the transaction-local `taskpilot.auth_subject` context was set to the relevant existing authentication subject. The RLS helper functions resolved the application user and checked active organisation membership.
 
-**Result: PASS for database-level SELECT isolation on the tested organisation, department, task and calendar-event tables.**
+| Test identity | Own organisation visible | Own tasks visible | Other organisation and scoped records visible |
+|---|---:|---:|---:|
+| NovaTech Solutions identity | 1 | 11 | 0 |
+| The Testing Company identity | 1 | 12 | 0 |
 
-## Test 2 — Transaction rollback
+Each identity could see its own organisation and tasks. Queries targeting the other organisation's organisation, department, task and calendar-event records returned zero visible rows.
 
-A temporary task with the marker title `ROLLBACK-PROOF-20270102` was inserted inside a PL/pgSQL exception subtransaction. The test deliberately raised an exception, causing the subtransaction to roll back. A follow-up query checked for the marker and compared the organisation counts.
+RLS and FORCE ROW LEVEL SECURITY were enabled on the inspected core tables: organisations, organisation_memberships, departments, tasks and calendar_events. The application role was confirmed not to have `BYPASSRLS`.
+
+**Result: PASS for database-level SELECT isolation on the inspected tables.**
+
+This check focused on read visibility. Write and role-specific API paths are covered separately below.
+
+## API authentication boundary probes
+
+Read-only HTTP requests were sent to the deployed Preview's organisation task endpoint for both known organisation IDs.
+
+| Request | Result |
+|---|---:|
+| No Authorization header | HTTP 401 |
+| Forged Bearer token | HTTP 401 |
+| `/api/health` | HTTP 200 |
+
+**Result: PASS for rejection of unauthenticated and forged-token requests on the tested route.**
+
+These probes do not by themselves prove cross-tenant isolation for a valid authenticated session. That question was addressed by the application authorization integration test.
+
+## Authenticated application/API authorization integration test
+
+The integration test `organisation API isolates company data and links departments, tasks and calendar events` completed on 2 January 2027:
+
+**Result: 1 passed, 0 failed, 0 skipped.**
+
+The test used the application's explicit synthetic test-auth hook to provide authenticated test identities. Application database requests used the restricted `taskpilot_app` connection. A separate admin connection was used only for isolated fixture setup and cleanup.
+
+Assertions covered:
+
+- An authenticated outsider substituting the owner's organisation ID in a task request received HTTP 404 with the workspace access-denied response.
+- The outsider could not create a task referencing a department from the other organisation (HTTP 400).
+- After a test contributor membership was deliberately granted, access remained limited to the permitted organisation.
+- Contributor attempts to access role-restricted settings, department writes and executive overview returned HTTP 403.
+- Attempts to update another user's task or event returned HTTP 404.
+- Department-manager attempts to create or assign work across department boundaries returned HTTP 403.
+
+The test-generated owner and outsider organisation fixtures were cleaned up. A follow-up query confirmed that both fixture organisation IDs no longer existed.
+
+**Interpretation:** the tested API authorization logic rejects the exercised organisation-ID substitution, role escalation and department-boundary attempts under the synthetic test-auth harness. This is not the same as a browser-to-API test using live Neon Auth JWTs from the two demo accounts.
+
+## Controlled transaction rollback
+
+A temporary task marker, `ROLLBACK-PROOF-20270102`, was inserted inside a PL/pgSQL exception subtransaction. The test deliberately raised an exception, causing that subtransaction to roll back.
 
 - Temporary marker present after rollback: `false`.
 - NovaTech Solutions task count: unchanged at 11.
@@ -43,66 +85,36 @@ A temporary task with the marker title `ROLLBACK-PROOF-20270102` was inserted in
 - NovaTech Solutions calendar-event count: unchanged at 0.
 - The Testing Company calendar-event count: unchanged at 6.
 
-**Result: PASS for the controlled transaction rollback.** No test record remained.
+**Result: PASS for controlled PostgreSQL transaction rollback.** No temporary test record remained and the sample workspace counts were unchanged.
 
-## Supporting controls observed
+This demonstrates transaction rollback. It does not demonstrate backup integrity, point-in-time recovery or disaster recovery.
 
-- RLS and FORCE ROW LEVEL SECURITY were enabled on the inspected core tables: organisations, organisation_memberships, departments, tasks and calendar_events.
-- The policies use the organisation-access helper for organisation-scoped reads and relevant writes.
-- The `taskpilot_app` role was used for the isolation checks; a preliminary role query confirmed the two test accounts resolve through separate authentication subjects.
+## Test data hygiene note
 
-## Limitations and remaining checks
+A read-only name-pattern query identified 43 older organisations matching integration-test naming prefixes. These records predated the 2 January test run; the current test used different generated fixture IDs and cleaned up its own fixtures.
 
-- The browser connector was unavailable in this verification session, so authenticated HTTP/API requests were not executed as each account. This document therefore does **not** claim that every API route has passed cross-account testing.
-- The test exercises SELECT visibility. It does not independently exercise every INSERT, UPDATE or DELETE policy path.
-- The rollback proof demonstrates PostgreSQL transaction rollback only. It does not prove backup integrity, point-in-time recovery, or disaster recovery.
-- These checks were performed on the development branch. The Neon production branch remains untouched.
-- No independent penetration test or production security review has been performed.
+The 43 older records were not modified or deleted. They should be reviewed individually before any cleanup; deleting records solely on the basis of a name pattern would be unsafe.
+
+## Overall result and scope
+
+The following checks passed in the development environment:
+
+- Both populated workspaces displayed their expected data in the deployed UI.
+- Restricted-role database queries showed tenant-scoped read isolation for the inspected tables.
+- Missing and forged API authentication were rejected on the tested route.
+- The authenticated application/API integration test rejected the exercised tenant-ID substitution and role/department boundary violations.
+- A deliberately failed transaction left no marker record and did not change the demo workspace counts.
+
+The following work remains part of a production-hardening and broader acceptance programme:
+
+- A live-JWT end-to-end cross-account API test using the two actual Neon Auth sessions.
+- Complete fresh-user registration, email OTP and first-workspace browser acceptance.
+- Broader security regression coverage across every API operation and every relevant read/write/delete policy path.
+- Independent security review or penetration testing.
+- Production configuration and a tested backup/restore and recovery procedure.
+
+All checks described here were performed against the development environment. The Neon production branch remains untouched. No production data was changed.
 
 ## Release interpretation
 
-The database-level tenant isolation and controlled rollback checks passed on 2 January 2027. Keep the application classified as a development Preview/demo until the remaining authenticated browser/API acceptance, production configuration, backup/restore validation and independent security review are completed.
-
-
-## Additional live acceptance checks — 2 January 2027
-
-The existing two-account demo workspaces were checked through the deployed Preview UI:
-
-- NovaTech Solutions account: 6 departments, 11 tasks, 0 calendar events displayed.
-- The Testing Company account: 6 departments, 12 tasks, 6 calendar events displayed.
-- The user confirmed the expected records were visible after switching between the two existing accounts. No new account or mailbox was required, and no records were changed during these checks.
-
-Read-only deployed API boundary probes were also run against both known organisation IDs:
-
-- `GET /api/organisations/{organisationId}/tasks` with no Authorization header returned HTTP 401 for each organisation.
-- The same requests with a forged Bearer token returned HTTP 401 for each organisation.
-- `/api/health` returned HTTP 200.
-
-These probes confirm that unauthenticated and forged-session callers cannot read either workspace through this API route. They do **not** prove that an authenticated user cannot substitute the other organisation ID; that requires a valid session for each identity in an authenticated API test.
-
-The local `tests/organisationApi.test.js` integration test was invoked on 2 January 2027 but skipped because the local `.env.test` contains `DATABASE_ADMIN_URL` and does not provide `DATABASE_URL` for the restricted application-role pool. No credentials were printed or changed. The full integration suite had previously passed in GitHub Actions against its isolated Neon test database (run #11, documented in project validation history). The direct restricted-role database RLS SELECT checks recorded above remain the evidence for cross-tenant database read isolation.
-
-### Security-test conclusion and remaining boundary
-
-Current evidence supports: live UI data separation for both existing accounts; database-level RLS SELECT isolation for the tested tenant tables; rollback of a deliberately failed transaction; and rejection of missing or forged API authentication. A fresh authenticated cross-tenant API ID-substitution test was not performed in this session. No production database, real workspace records, or application source code were modified by these checks.
-
-
-## Authenticated API tenant-ID substitution test — completed 2 January 2027
-
-The previously outstanding route-level test was completed against the development Neon branch using the restricted `taskpilot_app` database connection and the separate admin connection solely for isolated fixture setup/cleanup. The test harness supplied synthetic authenticated identities through the application's explicit `skipAuthForTests` test hook; this is an authenticated application/API authorization test, not a test using live Neon Auth JWTs from the two demo accounts.
-
-The `organisation API isolates company data and links departments, tasks and calendar events` integration test completed successfully: **1 passed, 0 failed, 0 skipped** (about 210 seconds).
-
-Relevant assertions exercised in that test:
-
-- An authenticated outsider identity requesting the owner's organisation task endpoint by substituting that organisation ID received HTTP 404 (`Workspace not found or access is not permitted`).
-- The same outsider could not create a task referencing a department belonging to the other organisation (HTTP 400).
-- After the test deliberately granted that identity a contributor membership, it could access only the permitted organisation-scoped data; role-restricted settings/department writes and executive overview access returned HTTP 403, and attempts to update another user's task/event returned HTTP 404.
-- Department-manager cross-department task/event creation and assignment attempts were rejected (HTTP 403).
-- The test's own generated owner and outsider organisation fixtures were cleaned up successfully. A follow-up query confirmed both exact fixture organisation IDs were absent.
-
-Post-test counts for the two demo organisations remained unchanged: NovaTech Solutions 6 departments / 11 tasks / 0 calendar events; The Testing Company 6 departments / 12 tasks / 6 calendar events.
-
-**Cleanup note:** a broad read-only name-pattern query found 43 older organisations matching the integration-test naming prefixes, with the newest sample dated 28 December 2026. These were present before this run (the current test generated different random IDs), were not touched, and need a separate reviewed cleanup decision; do not bulk-delete them based on name alone.
-
-This closes the route-level tenant-ID substitution gap for the application's authorization logic under its test-auth harness. It does not substitute for a live-JWT end-to-end API test, independent penetration test, or production security audit. Production remains untouched.
+TaskPilot has a functioning multi-organisation development Preview with positive evidence for the tenant isolation and authorization paths tested above. It is suitable for a controlled demonstration and technical evaluation within the stated scope. It should not be represented as a production-certified service until the production-hardening work is completed.
