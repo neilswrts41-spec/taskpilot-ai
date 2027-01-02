@@ -4,9 +4,15 @@
 
 TaskPilot AI turns unstructured notes into reviewable actions, then connects those actions to departments, company workspaces and a shared operational calendar.
 
+## Preview demo
+
+**[Open the current TaskPilot AI Preview](https://taskpilot-evqj4lnnm-neilswrts41-8123s-projects.vercel.app)**
+
+This is a development Preview connected to the Neon development branch. It is provided for demonstration and evaluation, not as a production service. Existing-user sign-in and the main screens have been opened in the browser; fresh-user registration, email OTP verification and first-workspace onboarding still require a complete manual acceptance pass. Do not use real customer or confidential business information.
+
 ## Early interface snapshots
 
-These two captures are historical UI snapshots from 20–21 December 2026, before the latest AI extraction and review improvements. They are included as development history, not as current end-to-end acceptance evidence. Current live AI scenario results are recorded in [docs/SCENARIO_TESTING.md](docs/SCENARIO_TESTING.md). Fresh browser-verified screenshots will replace these after the full acceptance pass.
+These two captures are historical UI snapshots from 20–21 December 2026, before the latest AI extraction and review improvements. They are included as development history, not as current end-to-end acceptance evidence. Current live AI scenario results are recorded in [docs/SCENARIO_TESTING.md](docs/SCENARIO_TESTING.md).
 
 ### Early executive overview
 
@@ -15,9 +21,6 @@ These two captures are historical UI snapshots from 20–21 December 2026, befor
 ### Early reports and insights
 
 ![TaskPilot AI early reports and insights](docs/screenshots/reports-and-insights.png)
-
-## Preview demo
-
 
 ## Current capabilities
 
@@ -83,7 +86,7 @@ Important: `db/migrations/001_organisation_foundation.sql` is a historical propo
 
 - `npm test` runs the unit/API tests and the Neon organisation-isolation integration test.
 - `npm run build` verifies the production frontend bundle.
-- Latest verification on the action-ownership branch: 36 local tests passed, the production build passed, and GitHub Actions run 9 passed the isolated Neon integration and Chromium browser checks. One local database integration test is skipped when isolated CI credentials are unavailable; the CI run is the authoritative integration result.
+- Latest verification on the action-ownership branch: 36 local tests passed, the production build passed, and GitHub Actions run 10 passed the isolated Neon integration and Chromium browser checks. One local database integration test is skipped when isolated CI credentials are unavailable; the CI run is the authoritative integration result.
 - `docs/SCENARIO_TESTING.md` records live Groq results for the three sample-note scenarios and an extended operations scenario. It distinguishes API-level checks from browser acceptance testing.
 
 The integration test uses `.env.test` with a local-only `DATABASE_ADMIN_URL` for cleanup. That credential is used only by the test file; the application server uses `.env.taskpilot` and the restricted application role. If `.env.test` is absent, the database integration test is skipped.
