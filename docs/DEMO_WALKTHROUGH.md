@@ -4,7 +4,7 @@
 
 ## Before the demo
 
-- Open the [current TaskPilot AI Preview](https://taskpilot-evqj4lnnm-neilswrts41-8123s-projects.vercel.app).
+- Open the [current TaskPilot AI Preview](https://taskpilot-ai-git-feature-acti-2df291-neilswrts41-8123s-projects.vercel.app).
 - Confirm the login page loads and the existing test account can sign in.
 - Do not use real customer or confidential business information.
 - If the account is new, complete email verification before proceeding.
