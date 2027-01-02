@@ -62,7 +62,7 @@ Do not copy the local .env.taskpilot or .env.test files into Vercel or Git.
 ## Free-tier guardrails
 
 - Keep Vercel on the Hobby plan unless a real product requirement proves it cannot support the workload.
-- The current function configuration caps the Express request at 60 seconds. Vercel's current Hobby function maximum is 300 seconds; the shorter project cap prevents long-running requests from hanging.
+- No custom function-duration override is currently configured in `vercel.json`. Keep request handling within the limits of the active Vercel plan; do not rely on long-running synchronous requests for future background work.
 - Keep Neon and Groq on their existing free-tier allocations and monitor quotas.
 - Avoid paid email delivery, file storage, analytics or third-party middleware before the application deadline.
 - Do not run integration tests against the production Neon branch.
