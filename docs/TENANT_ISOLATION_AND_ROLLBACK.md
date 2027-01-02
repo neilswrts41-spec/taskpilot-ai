@@ -62,3 +62,26 @@ A temporary task with the marker title `ROLLBACK-PROOF-20270102` was inserted in
 ## Release interpretation
 
 The database-level tenant isolation and controlled rollback checks passed on 2 January 2027. Keep the application classified as a development Preview/demo until the remaining authenticated browser/API acceptance, production configuration, backup/restore validation and independent security review are completed.
+
+
+## Additional live acceptance checks — 2 January 2027
+
+The existing two-account demo workspaces were checked through the deployed Preview UI:
+
+- NovaTech Solutions account: 6 departments, 11 tasks, 0 calendar events displayed.
+- The Testing Company account: 6 departments, 12 tasks, 6 calendar events displayed.
+- The user confirmed the expected records were visible after switching between the two existing accounts. No new account or mailbox was required, and no records were changed during these checks.
+
+Read-only deployed API boundary probes were also run against both known organisation IDs:
+
+- `GET /api/organisations/{organisationId}/tasks` with no Authorization header returned HTTP 401 for each organisation.
+- The same requests with a forged Bearer token returned HTTP 401 for each organisation.
+- `/api/health` returned HTTP 200.
+
+These probes confirm that unauthenticated and forged-session callers cannot read either workspace through this API route. They do **not** prove that an authenticated user cannot substitute the other organisation ID; that requires a valid session for each identity in an authenticated API test.
+
+The local `tests/organisationApi.test.js` integration test was invoked on 2 January 2027 but skipped because the local `.env.test` contains `DATABASE_ADMIN_URL` and does not provide `DATABASE_URL` for the restricted application-role pool. No credentials were printed or changed. The full integration suite had previously passed in GitHub Actions against its isolated Neon test database (run #11, documented in project validation history). The direct restricted-role database RLS SELECT checks recorded above remain the evidence for cross-tenant database read isolation.
+
+### Security-test conclusion and remaining boundary
+
+Current evidence supports: live UI data separation for both existing accounts; database-level RLS SELECT isolation for the tested tenant tables; rollback of a deliberately failed transaction; and rejection of missing or forged API authentication. A fresh authenticated cross-tenant API ID-substitution test was not performed in this session. No production database, real workspace records, or application source code were modified by these checks.
