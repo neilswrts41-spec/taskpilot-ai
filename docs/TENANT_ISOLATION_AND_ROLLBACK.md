@@ -85,3 +85,24 @@ The local `tests/organisationApi.test.js` integration test was invoked on 2 Janu
 ### Security-test conclusion and remaining boundary
 
 Current evidence supports: live UI data separation for both existing accounts; database-level RLS SELECT isolation for the tested tenant tables; rollback of a deliberately failed transaction; and rejection of missing or forged API authentication. A fresh authenticated cross-tenant API ID-substitution test was not performed in this session. No production database, real workspace records, or application source code were modified by these checks.
+
+
+## Authenticated API tenant-ID substitution test — completed 2 January 2027
+
+The previously outstanding route-level test was completed against the development Neon branch using the restricted `taskpilot_app` database connection and the separate admin connection solely for isolated fixture setup/cleanup. The test harness supplied synthetic authenticated identities through the application's explicit `skipAuthForTests` test hook; this is an authenticated application/API authorization test, not a test using live Neon Auth JWTs from the two demo accounts.
+
+The `organisation API isolates company data and links departments, tasks and calendar events` integration test completed successfully: **1 passed, 0 failed, 0 skipped** (about 210 seconds).
+
+Relevant assertions exercised in that test:
+
+- An authenticated outsider identity requesting the owner's organisation task endpoint by substituting that organisation ID received HTTP 404 (`Workspace not found or access is not permitted`).
+- The same outsider could not create a task referencing a department belonging to the other organisation (HTTP 400).
+- After the test deliberately granted that identity a contributor membership, it could access only the permitted organisation-scoped data; role-restricted settings/department writes and executive overview access returned HTTP 403, and attempts to update another user's task/event returned HTTP 404.
+- Department-manager cross-department task/event creation and assignment attempts were rejected (HTTP 403).
+- The test's own generated owner and outsider organisation fixtures were cleaned up successfully. A follow-up query confirmed both exact fixture organisation IDs were absent.
+
+Post-test counts for the two demo organisations remained unchanged: NovaTech Solutions 6 departments / 11 tasks / 0 calendar events; The Testing Company 6 departments / 12 tasks / 6 calendar events.
+
+**Cleanup note:** a broad read-only name-pattern query found 43 older organisations matching the integration-test naming prefixes, with the newest sample dated 28 December 2026. These were present before this run (the current test generated different random IDs), were not touched, and need a separate reviewed cleanup decision; do not bulk-delete them based on name alone.
+
+This closes the route-level tenant-ID substitution gap for the application's authorization logic under its test-auth harness. It does not substitute for a live-JWT end-to-end API test, independent penetration test, or production security audit. Production remains untouched.
