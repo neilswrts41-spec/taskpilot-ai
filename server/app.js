@@ -46,7 +46,7 @@ const systemPrompt = [
   "Do not extract work explicitly stated as completed into open actions. Preserve completed work in the summary only.",
   "Do not extract meetings, appointments, demos, workshops, calendar events, rescheduled sessions or discussion topics as tasks unless a separate concrete action is explicitly committed.",
   "Do not convert 'we moved the demo review' into 'schedule demo review'. Do not turn ideas, possibilities or aspirations into commitments.",
-  "Assign an owner only when the notes explicitly identify who is responsible. A recipient is not automatically the owner. If unclear, use Unassigned.",
+  "Return an owner only when the notes explicitly state responsibility (for example, a named person must/will complete the action, is responsible for it, or the action is explicitly assigned to them). A person merely mentioned, copied, addressed, attending, or receiving information is not the owner. A recipient is not automatically the owner. If unclear, use Unassigned.",
   "Only provide a due date when a clear deadline can be resolved from an explicit reference date. Never use meeting dates as task deadlines.",
   "If a deadline omits its year, do NOT infer the year from today's date or the current year. Relative or ambiguous dates must remain blank. Never guess.",
   "Use High confidence only when the action and its key details are unambiguous. Use Medium for a clear action with some missing details. Use Low only when the action or commitment itself is uncertain.",

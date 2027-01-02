@@ -36,7 +36,7 @@ test("maps departments only when the verified source identifies the department",
   assert.equal(absent.department, "Operations");
 });
 
-test("keeps an owner suggestion only when the person's name appears in verified evidence", () => {
+test("keeps an owner suggestion only when the source supports responsibility", () => {
   const notes = "Sarah must complete the supplier documentation. James will investigate the equipment issue.";
   const [grounded, invented] = normalizeActionItems([
     { title: "Complete supplier documentation", owner: "Sarah", sourceQuote: "Sarah must complete the supplier documentation." },
@@ -45,13 +45,30 @@ test("keeps an owner suggestion only when the person's name appears in verified 
   assert.equal(grounded.owner, "Sarah");
   assert.equal(invented.owner, "Unassigned");
 });
+test("requires explicit responsibility evidence before retaining a named owner", () => {
+  const notes = "Sarah must complete the supplier documentation. James will investigate the equipment issue. Michael attended the meeting and received the report.";
+  const [assigned, unsupported] = normalizeActionItems([
+    { title: "Complete supplier documentation", owner: "Sarah", sourceQuote: "Sarah must complete the supplier documentation." },
+    { title: "Review the report", owner: "Michael", sourceQuote: "Michael attended the meeting and received the report." }
+  ], notes);
+  assert.equal(assigned.owner, "Sarah");
+  assert.equal(unsupported.owner, "Unassigned");
+});
+
+test("accepts explicit passive owner evidence", () => {
+  const notes = "The supplier pack is to be completed by Thandi.";
+  const [action] = normalizeActionItems([
+    { title: "Complete supplier pack", owner: "Thandi", sourceQuote: "The supplier pack is to be completed by Thandi." }
+  ], notes);
+  assert.equal(action.owner, "Thandi");
+});
 test("limits untrusted model-generated field lengths", () => {
   const evidence = "y".repeat(80);
   const [item] = normalizeActionItems([
     { title: "x".repeat(300), owner: "y".repeat(100), sourceQuote: evidence }
   ], evidence);
   assert.equal(item.title.length, 240);
-  assert.equal(item.owner.length, 80);
+  assert.equal(item.owner, "Unassigned");
 });
 test("keeps source evidence only when it exactly appears in original notes", () => {
   const notes = "Thandi will investigate the sign-in issue next week.";

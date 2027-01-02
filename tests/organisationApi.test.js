@@ -187,6 +187,12 @@ test("organisation API isolates company data and links departments, tasks and ca
 
     app.locals.testAuthUser = owner;
 
+    const rejectedFreeTextOwner = await request(server, "POST", `/api/organisations/${organisationId}/tasks`, {
+      title: "Reject invented owner labels",
+      owner: "A Person Who Is Not Verified"
+    });
+    assert.equal(rejectedFreeTextOwner.status, 400);
+
     const task = await request(server, "POST", `/api/organisations/${organisationId}/tasks`, {
       title: "Verify organisation-scoped task",
       owner: "Unassigned",
@@ -200,6 +206,11 @@ test("organisation API isolates company data and links departments, tasks and ca
     taskId = task.body.task.id;
 
     const ownerUserRecord = await adminPool.query("SELECT id FROM public.app_users WHERE auth_subject = $1", [identity]);
+    const confirmedOwner = await request(server, "PATCH", `/api/organisations/${organisationId}/tasks/${taskId}`, {
+      ownerUserId: ownerUserRecord.rows[0].id
+    });
+    assert.equal(confirmedOwner.status, 200);
+    assert.equal(confirmedOwner.body.task.ownerUserId, ownerUserRecord.rows[0].id);
     app.locals.testAuthUser = outsider;
     const contributorTasksBefore = await request(server, "GET", `/api/organisations/${organisationId}/tasks`);
     assert.equal(contributorTasksBefore.status, 200);
@@ -221,10 +232,18 @@ test("organisation API isolates company data and links departments, tasks and ca
     });
     assert.equal(contributorTask.status, 201);
     assert.equal(contributorTask.body.task.ownerUserId, outsiderUser.rows[0].id);
+    const contributorAiTask = await request(server, "POST", `/api/organisations/${organisationId}/tasks`, {
+      title: "AI action awaiting owner confirmation",
+      source: "Captured from notes",
+      owner: "Unassigned"
+    });
+    assert.equal(contributorAiTask.status, 201);
+    assert.equal(contributorAiTask.body.task.ownerUserId, null);
+    assert.equal(contributorAiTask.body.task.owner, null);
     assert.notEqual(contributorTask.body.task.owner, "Do not trust this free-text owner label");
     const contributorTasksAfter = await request(server, "GET", `/api/organisations/${organisationId}/tasks`);
-    assert.equal(contributorTasksAfter.body.tasks.length, 1);
-    assert.equal(contributorTasksAfter.body.tasks[0].id, contributorTask.body.task.id);
+    assert.equal(contributorTasksAfter.body.tasks.length, 2);
+    assert.ok(contributorTasksAfter.body.tasks.some((item) => item.id === contributorTask.body.task.id));
     const contributorCannotUpdate = await request(server, "PATCH", `/api/organisations/${organisationId}/tasks/${taskId}`, { status: "done" });
     assert.equal(contributorCannotUpdate.status, 404);
     const contributorCanUpdateOwn = await request(server, "PATCH", `/api/organisations/${organisationId}/tasks/${contributorTask.body.task.id}`, { status: "done" });
@@ -332,8 +351,8 @@ test("organisation API isolates company data and links departments, tasks and ca
 
     const overview = await request(server, "GET", `/api/organisations/${organisationId}/overview`);
     assert.equal(overview.status, 200);
-    assert.equal(overview.body.metrics.total, 3);
-    assert.equal(overview.body.metrics.open, 2);
+    assert.equal(overview.body.metrics.total, 4);
+    assert.equal(overview.body.metrics.open, 3);
     assert.equal(overview.body.metrics.completed, 1);
 
     const tasks = await request(server, "GET", `/api/organisations/${organisationId}/tasks`);
@@ -341,7 +360,8 @@ test("organisation API isolates company data and links departments, tasks and ca
     const ownerTaskRecord = tasks.body.tasks.find((item) => item.id === taskId);
     assert.ok(ownerTaskRecord);
     assert.equal(ownerTaskRecord.department, "Operations");
-    assert.equal(tasks.body.tasks.length, 3);
+    assert.equal(ownerTaskRecord.ownerUserId, ownerUserRecord.rows[0].id);
+    assert.equal(tasks.body.tasks.length, 4);
 
     const events = await request(server, "GET", `/api/organisations/${organisationId}/calendar-events`);
     assert.equal(events.status, 200);
@@ -353,6 +373,10 @@ test("organisation API isolates company data and links departments, tasks and ca
     assert.equal(activity.status, 200);
     assert.ok(activity.body.activity.some((item) => item.action === "calendar_event.updated"));
     assert.ok(activity.body.activity.some((item) => item.action === "task.created"));
+    const ownershipAudit = activity.body.activity.find((item) => item.action === "task.updated" && item.details?.ownership);
+    assert.ok(ownershipAudit, "Expected owner confirmation to be captured in the audit trail");
+    assert.equal(ownershipAudit.details.ownership.status, "assigned");
+    assert.equal(ownershipAudit.details.ownership.ownerUserId, ownerUserRecord.rows[0].id);
 
     const completed = await request(server, "PATCH", `/api/organisations/${organisationId}/tasks/${taskId}`, { status: "done" });
     assert.equal(completed.status, 200);
