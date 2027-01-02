@@ -79,6 +79,7 @@ See:
 - `ARCHITECTURE.md` for tenant boundaries, permissions and remaining work.
 - `db/schema/live-baseline.md` for the actual deployed development schema.
 - `db/migrations/002_tenant_rls_security.sql` for the RLS migration.
+- `docs/TENANT_ISOLATION_AND_ROLLBACK.md` for the 2 January 2027 restricted-role cross-organisation visibility checks and controlled transaction rollback evidence.
 
 Important: `db/migrations/001_organisation_foundation.sql` is a historical proposal, not the live schema baseline. Do not execute it against the existing database.
 
